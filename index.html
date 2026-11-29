@@ -219,7 +219,7 @@ input[type=number]{font:inherit;color:var(--ink);background:var(--snow);border:1
 .chip-fav{border-color:var(--gold);color:#8a6418}
 .chip-fav[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#3b2a06}
 /* painel de administração */
-#adminPanel{padding:0;gap:0;overflow:hidden}
+#adminPanel:has(.panel-head){padding:0;gap:0;overflow:hidden}
 .panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;background:var(--pine);color:#fff;flex-wrap:wrap}
 .panel-title{display:flex;flex-direction:column;gap:2px;min-width:0}
 .panel-head .eyebrow{color:var(--gold)}
@@ -363,6 +363,6 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
   addEventListener("resize", size); size(); draw();
 })();
 </script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=202611291927"></script>
 </body>
 </html>

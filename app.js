@@ -5,7 +5,7 @@ import {
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./config.js";
+import { firebaseConfig } from "./config.js?v=202611291927";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
