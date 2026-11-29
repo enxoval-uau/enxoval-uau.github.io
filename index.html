@@ -60,7 +60,16 @@ h1{font-family:var(--script);font-weight:700;font-size:clamp(3rem,10vw,5.2rem);l
 .chip[aria-pressed="true"]{background:var(--pine);color:#fff}
 
 section.room{display:flex;flex-direction:column;gap:16px}
-.room-head{display:flex;align-items:center;gap:10px}
+.room-head{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:4px 0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.room-head:focus-visible{outline:2px solid var(--gold);outline-offset:4px;border-radius:6px}
+.room-head .chev{order:3;flex:none;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--line);background:var(--paper);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23173a2b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:center;background-size:12px 8px;transition:transform .2s, border-color .2s}
+.room-head:hover .chev{border-color:var(--pine)}
+.room.collapsed .chev{transform:rotate(-90deg)}
+.room.collapsed .room-head h2{opacity:.75}
+.collapse-all{font:inherit;font-weight:700;font-size:.86rem;color:var(--pine);background:transparent;border:0;text-decoration:underline;cursor:pointer;padding:0 6px;white-space:nowrap}
+.collapse-all:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .room-head h2{font-family:var(--script);font-size:2.1rem;font-weight:700;color:var(--pine);line-height:1}
 .room-head small{color:var(--muted);font-weight:600;font-variant-numeric:tabular-nums}
 .room-head::after{content:"";flex:1;height:0;border-top:2px dotted var(--line)}
@@ -334,6 +343,7 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
       <button class="chip chip-fav" data-f="fav" aria-pressed="false">Favoritos</button>
     </div>
     <div class="toolbar-right">
+    <button type="button" class="collapse-all" id="collapseAll" aria-pressed="false">Recolher todas</button>
     <label class="sort">
       <span class="sr-only">Ordenar itens</span>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2v11M1.5 10.5 4 13l2.5-2.5M11 14V3M8.5 5.5 11 3l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -398,6 +408,6 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
   addEventListener("resize", size); size(); draw();
 })();
 </script>
-<script type="module" src="app.js?v=202611291955"></script>
+<script type="module" src="app.js?v=202611292000"></script>
 </body>
 </html>

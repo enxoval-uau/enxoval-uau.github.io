@@ -5,7 +5,7 @@ import {
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./config.js?v=202611291953";
+import { firebaseConfig } from "./config.js?v=202611292000";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -246,7 +246,7 @@ async function createList(e) {
 
 /* ---------- uma lista ---------- */
 function openList(id) {
-  listId = id; list = null; items = []; itemsLoaded = false;
+  listId = id; loadCollapsed(); list = null; items = []; itemsLoaded = false;
   $("#createPanel").hidden = true;
   $("#backLink").hidden = false;
   $("#note").hidden = false;
@@ -291,6 +291,7 @@ function render() {
   $("#barFill").style.width = total ? (taken / total) * 100 + "%" : "0";
   $("#progressText").textContent = `${taken} de ${total} presentes já garantidos`;
   renderMilestone(total ? Math.floor((taken / total) * 100) : 0);
+  updateCollapseAll();
   renderBudget();
 
   const box = $("#list");
@@ -313,9 +314,15 @@ function render() {
   }
   box.replaceChildren(...[...rooms].map(([room, arr]) => {
     const free = arr.filter((i) => !isTaken(i)).length;
-    return el("section", { class: "room" },
-      el("div", { class: "room-head" }, el("h2", {}, room), el("small", {}, `${free} disponíve${free === 1 ? "l" : "is"}`)),
-      el("div", { class: "grid" + (view === "dense" ? " dense" : "") }, sortItems(arr).map(card)));
+    const closed = isCollapsed(room);
+    const gridId = "room-" + slugify(room || "outros");
+    return el("section", { class: "room" + (closed ? " collapsed" : "") },
+      el("button", { type: "button", class: "room-head", "aria-expanded": String(!closed), "aria-controls": gridId,
+        title: closed ? "Mostrar itens" : "Esconder itens", onclick: () => toggleRoom(room) },
+        el("h2", {}, room),
+        el("small", {}, `${free} disponíve${free === 1 ? "l" : "is"}` + (closed ? ` · ${arr.length} ${arr.length === 1 ? "item" : "itens"}` : "")),
+        el("span", { class: "chev", "aria-hidden": "true" })),
+      el("div", { id: gridId, class: "grid" + (view === "dense" ? " dense" : ""), hidden: closed }, closed ? [] : sortItems(arr).map(card)));
   }));
 }
 
@@ -365,6 +372,35 @@ function card(i) {
 }
 
 // Visualização: "big" (desktop 3 colunas / celular 1) ou "dense" (desktop 6 / celular 2). Lembrada por visitante.
+// Categorias recolhidas (por lista, lembradas por visitante).
+let collapsed = new Set();
+const collapseKey = () => "lp-collapsed-" + listId;
+function loadCollapsed() {
+  try { collapsed = new Set(JSON.parse(localStorage.getItem(collapseKey()) || "[]")); } catch { collapsed = new Set(); }
+}
+function saveCollapsed() { try { localStorage.setItem(collapseKey(), JSON.stringify([...collapsed])); } catch {} }
+const isCollapsed = (room) => collapsed.has(room || "Outros");
+function toggleRoom(room) {
+  const r = room || "Outros";
+  collapsed.has(r) ? collapsed.delete(r) : collapsed.add(r);
+  saveCollapsed(); render(); updateCollapseAll();
+}
+function allRooms() { return [...new Set(items.map((i) => i.room || "Outros"))]; }
+function updateCollapseAll() {
+  const b = $("#collapseAll");
+  if (!b) return;
+  const rooms = allRooms();
+  const allClosed = rooms.length > 0 && rooms.every((r) => collapsed.has(r));
+  b.textContent = allClosed ? "Abrir todas" : "Recolher todas";
+  b.setAttribute("aria-pressed", String(allClosed));
+}
+$("#collapseAll").addEventListener("click", () => {
+  const rooms = allRooms();
+  const allClosed = rooms.every((r) => collapsed.has(r));
+  collapsed = allClosed ? new Set() : new Set(rooms);
+  saveCollapsed(); render(); updateCollapseAll();
+});
+
 // Ordenação da vitrine (dentro de cada cômodo). Lembrada por visitante.
 const SORTS = ["default", "price-asc", "price-desc", "az"];
 let sortBy = (() => { try { const v = localStorage.getItem("lp-sort"); return SORTS.includes(v) ? v : "default"; } catch { return "default"; } })();
