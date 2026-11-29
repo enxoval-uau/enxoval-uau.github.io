@@ -5,7 +5,7 @@ import {
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./config.js?v=202611291927";
+import { firebaseConfig } from "./config.js?v=202611291938";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -291,6 +291,7 @@ function render() {
   $("#barFill").style.width = total ? (taken / total) * 100 + "%" : "0";
   $("#progressText").textContent = `${taken} de ${total} presentes já garantidos`;
   renderMilestone(total ? Math.floor((taken / total) * 100) : 0);
+  renderBudget();
 
   const box = $("#list");
   if (total === 0) {
@@ -426,6 +427,41 @@ $("#backLink").addEventListener("click", (e) => { e.preventDefault(); history.pu
 addEventListener("popstate", route);
 
 /* ---------- painel do dono da lista ---------- */
+/* ---------- resumo de valores (só para quem edita) ---------- */
+// Entende "R$ 1.299,90", "1299.90", "300", "R$ 89,9". Retorna null se não houver número.
+function parsePrice(txt) {
+  if (typeof txt !== "string") return null;
+  let t = txt.replace(/[^\d.,]/g, "");
+  if (!/\d/.test(t)) return null;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/\.\d{3}$/.test(t) || (t.match(/\./g) || []).length > 1) t = t.replace(/\./g, "");
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : null;
+}
+const brl = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+function renderBudget() {
+  const box = $("#budget");
+  if (!box) return;
+  let total = 0, got = 0, noPrice = 0;
+  for (const i of items) {
+    const v = parsePrice(i.price);
+    if (v == null) { noPrice++; continue; }
+    total += v;
+    if (isTaken(i)) got += v;
+  }
+  const left = total - got;
+  const pct = total ? Math.round((got / total) * 100) : 0;
+  const stat = (label, value, cls) => el("div", { class: "stat " + (cls || "") }, el("span", { class: "stat-label" }, label), el("strong", {}, value));
+  box.replaceChildren(
+    el("div", { class: "stats" },
+      stat("Falta para ter tudo", brl(left), "main"),
+      stat("Valor total da lista", brl(total)),
+      stat(`Já garantido (${pct}%)`, brl(got), "ok")),
+    el("div", { class: "budget-bar", role: "img", "aria-label": `${pct}% do valor já garantido` }, el("i", { style: `width:${pct}%` })),
+    el("p", { class: "hint" }, (noPrice ? `${noPrice} ${noPrice === 1 ? "item está" : "itens estão"} sem preço e não ${noPrice === 1 ? "entra" : "entram"} na conta. ` : "") + "Só quem edita a lista vê estes valores."));
+}
+
 // Painel em duas abas: "Itens" (cadastro) e "Configurações" (a lista em si).
 let adminTab = "items";
 function paneCard(title, desc, ...content) {
@@ -454,7 +490,8 @@ function renderAdmin() {
   const tabs = el("div", { class: "tabs", role: "tablist" },
     tabBtn("items", "Itens"), tabBtn("settings", "Configurações da lista"));
 
-  p.replaceChildren(head, tabs, adminTab === "settings" ? settingsPane() : itemsPane());
+  p.replaceChildren(head, el("div", { id: "budget", class: "budget" }), tabs, adminTab === "settings" ? settingsPane() : itemsPane());
+  renderBudget();
   if (adminTab === "settings") {
     $("#sTitle").value = list.title || "";
     $("#sSub").value = list.subtitle || "";

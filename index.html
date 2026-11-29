@@ -231,6 +231,19 @@ input[type=number]{font:inherit;color:var(--ink);background:var(--snow);border:1
 .tab:hover{color:#fff}
 .tab[aria-selected="true"]{background:var(--snow);color:var(--pine)}
 .tab:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.budget{background:var(--pine);color:#fff;padding:4px 20px 16px;display:flex;flex-direction:column;gap:10px}
+.budget .hint{color:rgba(255,255,255,.7);margin:0}
+.stats{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px}
+@media (max-width:640px){.stats{grid-template-columns:1fr 1fr}.stat.main{grid-column:1/-1}}
+.stat{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.stat-label{font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.7)}
+.stat strong{font-size:1.15rem;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat.main{background:#fff;border-color:#fff}
+.stat.main .stat-label{color:var(--berry)}
+.stat.main strong{color:var(--pine);font-size:1.6rem}
+.stat.ok strong{color:#b9e4c9}
+.budget-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
+.budget-bar i{display:block;height:100%;background:var(--gold);transition:width .6s}
 .pane{background:var(--snow);padding:20px;display:grid;gap:16px}
 .pane-items{grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:start}
 .pane-side{display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -363,6 +376,6 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
   addEventListener("resize", size); size(); draw();
 })();
 </script>
-<script type="module" src="app.js?v=202611291927"></script>
+<script type="module" src="app.js?v=202611291938"></script>
 </body>
 </html>
