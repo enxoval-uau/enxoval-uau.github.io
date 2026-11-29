@@ -2,35 +2,33 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isOwner() {
+    function ownsList(listId) {
       return request.auth != null
-        && exists(/databases/$(database)/documents/config/owner)
-        && get(/databases/$(database)/documents/config/owner).data.uid == request.auth.uid;
+        && get(/databases/$(database)/documents/lists/$(listId)).data.owner == request.auth.uid;
     }
 
-    // Primeira conta que entrar no painel assume a lista; depois ninguém troca.
-    match /config/owner {
+    // Cada lista tem um dono (quem criou). Qualquer pessoa logada com Google pode criar a sua.
+    match /lists/{listId} {
       allow read: if true;
-      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
-      allow update, delete: if false;
-    }
+      allow create: if request.auth != null
+        && request.resource.data.owner == request.auth.uid
+        && listId.matches('^[a-z0-9-]{2,40}$');
+      allow update: if request.auth != null && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == resource.data.owner;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
 
-    match /settings/{id} {
-      allow read: if true;
-      allow write: if isOwner();
-    }
-
-    match /items/{id} {
-      allow read: if true;
-      allow create, delete: if isOwner();
-      // Dono edita tudo; visitantes só podem mudar a marcação.
-      allow update: if isOwner() || (
-        request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['status', 'by', 'token', 'markedAt'])
-        && request.resource.data.status in ['free', 'gift', 'donation']
-        && request.resource.data.by is string
-        && request.resource.data.by.size() <= 60
-      );
+      match /items/{itemId} {
+        allow read: if true;
+        allow create, delete: if ownsList(listId);
+        // Dono edita tudo; convidados só podem marcar/desmarcar como presente ou doação.
+        allow update: if ownsList(listId) || (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'by', 'token', 'markedAt'])
+          && request.resource.data.status in ['free', 'gift', 'donation']
+          && request.resource.data.by is string
+          && request.resource.data.by.size() <= 60
+        );
+      }
     }
   }
 }

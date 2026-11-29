@@ -11,6 +11,7 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
 
+/* ---------- utilidades ---------- */
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -22,15 +23,18 @@ const el = (tag, props = {}, ...kids) => {
   for (const c of kids.flat()) if (c != null && c !== false) n.append(c);
   return n;
 };
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 3000);
+}
+const TAKEN = new Set(["gift", "donation"]);
+const isTaken = (i) => TAKEN.has(i.status);
+const safeUrl = (u) => (typeof u === "string" && /^https:\/\//i.test(u.trim()) ? u.trim() : null);
+const slugify = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+const initial = (s) => (s || "?").trim().charAt(0).toUpperCase();
 
-let items = [];
-let filter = "all";
-let user = null;
-let ownerUid = null;
-let editingId = null;
-let loaded = false;
-
-const isOwner = () => !!user && !!ownerUid && user.uid === ownerUid;
 const myToken = (() => {
   try {
     let t = localStorage.getItem("lp-token");
@@ -39,64 +43,217 @@ const myToken = (() => {
   } catch { return "sem-storage-" + Math.random().toString(36).slice(2); }
 })();
 
-function toast(msg) {
-  const t = $("#toast");
-  t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2600);
+/* ---------- lojas e fotos automáticas ---------- */
+const KNOWN_STORES = {
+  amazon: "Amazon", magazineluiza: "Magalu", magalu: "Magalu", mercadolivre: "Mercado Livre", produto: "Mercado Livre",
+  americanas: "Americanas", casasbahia: "Casas Bahia", pontofrio: "Ponto", extra: "Extra", tokstok: "Tok&Stok",
+  camicado: "Camicado", leroymerlin: "Leroy Merlin", shopee: "Shopee", carrefour: "Carrefour", etna: "Etna",
+  mobly: "Mobly", madeiramadeira: "MadeiraMadeira", havan: "Havan", zarahome: "Zara Home", submarino: "Submarino",
+  shoptime: "Shoptime", fastshop: "Fast Shop", kabum: "KaBuM!", aliexpress: "AliExpress", shein: "Shein",
+};
+function storeName(url) {
+  try {
+    const parts = new URL(url).hostname.replace(/^www\./, "").split(".");
+    const key = parts.find((p) => KNOWN_STORES[p]) || parts[0];
+    return KNOWN_STORES[key] || key.charAt(0).toUpperCase() + key.slice(1);
+  } catch { return "Loja"; }
+}
+const IMG_HOSTS = /(media-amazon\.com|ssl-images-amazon|mlcdn\.com\.br|mlstatic\.com|imgs\.casasbahia|imgs\.pontofrio|imgs\.extra|images-americanas|cdn\.shopify|vteximg|vtexassets|shopeesz|susercontent)/i;
+const looksLikeImage = (u) => /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u) || IMG_HOSTS.test(u);
+
+// Busca a foto do produto a partir do link da loja (serviço gratuito Microlink, ~50 consultas/dia).
+const imgCache = new Map();
+async function fetchProductImage(pageUrl) {
+  const u = safeUrl(pageUrl);
+  if (!u) return null;
+  if (imgCache.has(u)) return imgCache.get(u);
+  try {
+    const r = await fetch("https://api.microlink.io/?url=" + encodeURIComponent(u));
+    const j = await r.json();
+    const img = j?.status === "success" ? safeUrl(j.data?.image?.url || "") : null;
+    imgCache.set(u, img);
+    return img;
+  } catch { return null; }
 }
 
-const TAKEN = new Set(["gift", "donation", "bought", "home"]);
-const isTaken = (i) => TAKEN.has(i.status);
-const safeUrl = (u) => (typeof u === "string" && /^https:\/\//i.test(u) ? u : null);
+/* ---------- estado ---------- */
+let user = null;
+let lists = [];          // todas as listas (página inicial)
+let listsLoaded = false;
+let listId = null;       // lista aberta
+let list = null;         // dados da lista aberta
+let items = [];
+let itemsLoaded = false;
+let filter = "all";
+let editingId = null;
+let unsubList = null, unsubItems = null;
 
-/* ---------- Dados ---------- */
-onSnapshot(doc(db, "settings", "main"), (s) => {
-  const d = s.data() || {};
-  if (d.title) { $("#title").textContent = d.title; document.title = d.title; }
-  if (d.subtitle) $("#subtitle").textContent = d.subtitle;
-  if (d.eyebrow) $("#eyebrow").textContent = d.eyebrow;
-  if (isOwner()) renderAdmin();
-});
+const isOwner = () => !!user && !!list && list.owner === user.uid;
 
-onSnapshot(doc(db, "config", "owner"), (s) => {
-  ownerUid = s.exists() ? s.data().uid : null;
-  renderAdmin(); render();
-});
+/* ---------- rotas: #<id-da-lista> ---------- */
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (unsubList) { unsubList(); unsubList = null; }
+  if (unsubItems) { unsubItems(); unsubItems = null; }
+  editingId = null; filter = "all";
+  document.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.f === "all")));
+  if (id && /^[a-z0-9-]{2,40}$/.test(id)) openList(id);
+  else openHome();
+  scrollTo(0, 0);
+}
+addEventListener("hashchange", route);
 
-const loadTimer = setTimeout(() => {
-  if (!loaded) $("#list").replaceChildren(el("div", { class: "status" }, "Não foi possível carregar a lista agora. Verifique a conexão e recarregue a página."));
-}, 10000);
+function setHeader(eyebrow, title, subtitle) {
+  $("#eyebrow").textContent = eyebrow;
+  $("#title").textContent = title;
+  $("#subtitle").textContent = subtitle;
+  document.title = title;
+}
 
-onSnapshot(collection(db, "items"), (snap) => {
-  loaded = true; clearTimeout(loadTimer);
-  items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  items.sort((a, b) => (a.room || "").localeCompare(b.room || "", "pt") || (a.order ?? 0) - (b.order ?? 0) || (a.name || "").localeCompare(b.name || "", "pt"));
-  render();
+/* ---------- página inicial ---------- */
+onSnapshot(collection(db, "lists"), (snap) => {
+  listsLoaded = true;
+  lists = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => (a.title || "").localeCompare(b.title || "", "pt"));
+  if (!listId) renderHome();
 }, (err) => {
-  clearTimeout(loadTimer);
-  $("#list").replaceChildren(el("div", { class: "status" }, "Erro ao carregar a lista: " + err.code));
+  console.error(err);
+  if (!listId) $("#list").replaceChildren(el("div", { class: "status" }, "Não foi possível carregar as listas agora. Recarregue a página."));
 });
 
-/* ---------- Lista ---------- */
+function openHome() {
+  listId = null; list = null; items = [];
+  setHeader("Listas de presentes", "Enxoval", "Escolha de quem é a lista que você quer ver.");
+  $("#backLink").hidden = true;
+  $("#note").hidden = true;
+  $("#filters").hidden = true;
+  $("#progress").hidden = true;
+  $("#adminPanel").hidden = true;
+  $("#adminLink").textContent = "Criar minha lista";
+  renderCreate();
+  renderHome();
+}
+
+function renderHome() {
+  if (listId) return;
+  const box = $("#list");
+  if (!listsLoaded) { box.replaceChildren(el("div", { class: "status" }, "Carregando as listas…")); return; }
+  if (!lists.length) {
+    box.replaceChildren(el("div", { class: "empty" }, "Ainda não há nenhuma lista. Clique em “Criar minha lista”, no fim da página, para fazer a primeira."));
+    return;
+  }
+  box.replaceChildren(el("div", { class: "lists" }, lists.map((l) =>
+    el("a", { class: "list-card", href: "#" + l.id },
+      user && l.owner === user.uid ? el("span", { class: "mine" }, "Sua lista") : null,
+      el("h3", {}, l.title || l.id),
+      l.subtitle ? el("p", {}, l.subtitle) : null,
+      el("span", { class: "go" }, "Ver lista →")
+    ))));
+}
+
+function renderCreate() {
+  const p = $("#createPanel");
+  if (listId || !user) { p.hidden = true; return; }
+  p.hidden = false;
+  const form = el("form", { class: "admin", style: "padding:0;border:0" },
+    el("div", { class: "row", style: "justify-content:space-between;align-items:center" },
+      el("span", { class: "eyebrow" }, "Criar uma lista"),
+      el("button", { type: "button", class: "btn ghost", onclick: () => signOut(auth) }, "Sair")),
+    el("p", { class: "lead" }, `Você entrou como ${user.email}. Só esta conta poderá editar a lista que criar.`),
+    el("div", { class: "two" },
+      el("label", { class: "field" }, "Nome da lista", el("input", { type: "text", id: "cTitle", required: true, maxlength: 80, placeholder: "Enxoval da Ana e do Pedro" })),
+      el("label", { class: "field" }, "Endereço da lista", el("input", { type: "text", id: "cSlug", required: true, maxlength: 40, placeholder: "ana-e-pedro", pattern: "[a-z0-9-]{2,40}" }))
+    ),
+    el("p", { class: "hint", id: "cHint" }, "O link ficará: " + location.origin + location.pathname + "#…"),
+    el("label", { class: "field" }, "Texto de apoio (opcional)", el("input", { type: "text", id: "cSub", maxlength: 200, placeholder: "Nosso primeiro lar! Obrigado por fazer parte." })),
+    el("div", { class: "row" }, el("button", { class: "btn primary", type: "submit" }, "Criar lista"))
+  );
+  let slugTouched = false;
+  form.querySelector("#cTitle").addEventListener("input", (e) => {
+    if (!slugTouched) form.querySelector("#cSlug").value = slugify(e.target.value);
+    updateHint();
+  });
+  form.querySelector("#cSlug").addEventListener("input", (e) => {
+    slugTouched = true; e.target.value = slugify(e.target.value) || e.target.value.toLowerCase(); updateHint();
+  });
+  function updateHint() { form.querySelector("#cHint").textContent = "O link ficará: " + location.origin + location.pathname + "#" + (form.querySelector("#cSlug").value || "…"); }
+  form.addEventListener("submit", createList);
+  p.replaceChildren(form);
+}
+
+async function createList(e) {
+  e.preventDefault();
+  const title = $("#cTitle").value.trim();
+  const id = slugify($("#cSlug").value);
+  if (!title || id.length < 2) { toast("Preencha o nome e o endereço da lista."); return; }
+  try {
+    const existing = await getDoc(doc(db, "lists", id));
+    if (existing.exists()) { toast("Esse endereço já está em uso. Escolha outro."); return; }
+    await setDoc(doc(db, "lists", id), {
+      title, subtitle: $("#cSub").value.trim(), owner: user.uid, createdAt: serverTimestamp(),
+    });
+    toast("Lista criada! Agora adicione os itens.");
+    location.hash = id;
+  } catch (err) { console.error(err); toast("Não foi possível criar a lista."); }
+}
+
+/* ---------- uma lista ---------- */
+function openList(id) {
+  listId = id; list = null; items = []; itemsLoaded = false;
+  $("#createPanel").hidden = true;
+  $("#backLink").hidden = false;
+  $("#note").hidden = false;
+  $("#filters").hidden = false;
+  $("#adminLink").textContent = "Sou quem fez esta lista";
+  setHeader("Lista de presentes", "Carregando…", "");
+  $("#list").replaceChildren(el("div", { class: "status" }, "Carregando a lista…"));
+
+  const timer = setTimeout(() => {
+    if (!itemsLoaded) $("#list").replaceChildren(el("div", { class: "status" }, "Não foi possível carregar a lista agora. Verifique a conexão e recarregue a página."));
+  }, 10000);
+
+  unsubList = onSnapshot(doc(db, "lists", id), (s) => {
+    if (!s.exists()) {
+      clearTimeout(timer);
+      setHeader("Lista de presentes", "Lista não encontrada", "Confira o link ou volte para ver todas as listas.");
+      $("#note").hidden = true; $("#filters").hidden = true; $("#progress").hidden = true;
+      $("#list").replaceChildren(el("div", { class: "empty" }, el("a", { href: "#", class: "btn primary", style: "text-decoration:none" }, "Ver todas as listas")));
+      return;
+    }
+    list = s.data();
+    setHeader("Lista de presentes", list.title || id, list.subtitle || "Escolha um item, compre onde preferir e marque aqui para ninguém repetir.");
+    renderAdmin(); render();
+  });
+
+  unsubItems = onSnapshot(collection(db, "lists", id, "items"), (snap) => {
+    itemsLoaded = true; clearTimeout(timer);
+    items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    items.sort((a, b) => (a.room || "").localeCompare(b.room || "", "pt") || (a.order ?? 0) - (b.order ?? 0));
+    render();
+  }, (err) => {
+    clearTimeout(timer); console.error(err);
+    $("#list").replaceChildren(el("div", { class: "status" }, "Erro ao carregar a lista."));
+  });
+}
+
 function render() {
-  if (!loaded) return;
+  if (!listId || !list || !itemsLoaded) return;
   const total = items.length;
-  const taken = items.filter((i) => isTaken(i)).length;
+  const taken = items.filter(isTaken).length;
   $("#progress").hidden = total === 0;
   $("#barFill").style.width = total ? (taken / total) * 100 + "%" : "0";
   $("#progressText").textContent = `${taken} de ${total} presentes já garantidos`;
 
-  const list = $("#list");
+  const box = $("#list");
   if (total === 0) {
-    list.replaceChildren(el("div", { class: "empty" }, "A lista ainda está vazia. Quem organiza pode adicionar itens em “Sou quem fez a lista”, no fim da página."));
+    box.replaceChildren(el("div", { class: "empty" }, isOwner()
+      ? "Sua lista está vazia. Adicione os itens no painel acima."
+      : "Esta lista ainda não tem itens. Volte daqui a pouco!"));
     return;
   }
-  const visible = items.filter((i) => {
-    const t = isTaken(i);
-    return filter === "all" || (filter === "free" ? !t : t);
-  });
+  const visible = items.filter((i) => filter === "all" || (filter === "free" ? !isTaken(i) : isTaken(i)));
   if (!visible.length) {
-    list.replaceChildren(el("div", { class: "empty" }, filter === "free" ? "Todos os itens já foram garantidos. Obrigado!" : "Nenhum item reservado ainda."));
+    box.replaceChildren(el("div", { class: "empty" }, filter === "free" ? "Todos os itens já foram garantidos. Obrigado!" : "Nenhum item reservado ainda."));
     return;
   }
   const rooms = new Map();
@@ -105,58 +262,50 @@ function render() {
     if (!rooms.has(r)) rooms.set(r, []);
     rooms.get(r).push(i);
   }
-  const frag = [];
-  for (const [room, list] of rooms) {
-    const free = list.filter((i) => !isTaken(i)).length;
-    frag.push(el("section", { class: "room" },
+  box.replaceChildren(...[...rooms].map(([room, arr]) => {
+    const free = arr.filter((i) => !isTaken(i)).length;
+    return el("section", { class: "room" },
       el("div", { class: "room-head" }, el("h2", {}, room), el("small", {}, `${free} disponíve${free === 1 ? "l" : "is"}`)),
-      el("div", { class: "grid" }, list.map(card))
-    ));
-  }
-  list.replaceChildren(...frag);
+      el("div", { class: "grid" }, arr.map(card)));
+  }));
 }
 
 function card(i) {
   const taken = isTaken(i);
   const stores = (i.stores || []).map((s) => {
     const u = safeUrl(s.url);
-    return u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, s.label || "Ver loja") : null;
+    return u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, s.label || storeName(u)) : null;
   }).filter(Boolean);
+
+  const img = el("div", { class: "img" });
+  const imgUrl = safeUrl(i.image);
+  if (imgUrl) {
+    const im = el("img", { src: imgUrl, alt: i.name || "", loading: "lazy", referrerpolicy: "no-referrer" });
+    im.addEventListener("error", () => img.replaceChildren(initial(i.name)));
+    img.append(im);
+  } else img.append(initial(i.name));
 
   const foot = el("div", { class: "card-foot" });
   if (taken) {
-    const who = i.by ? i.by : "Alguém";
-    foot.append(i.status === "donation" || i.status === "home"
+    const who = i.by || "Alguém";
+    foot.append(i.status === "donation"
       ? el("span", { class: "pill home" }, `Doação de ${who}`)
       : el("span", { class: "pill gift" }, `Presente de ${who}`));
-    if (i.token === myToken || isOwner()) {
-      foot.append(el("button", { class: "linkbtn", onclick: () => unmark(i) }, "Desfazer"));
-    }
+    if (i.token === myToken || isOwner()) foot.append(el("button", { class: "linkbtn", onclick: () => unmark(i) }, "Desfazer"));
   } else {
     foot.append(el("button", { class: "btn primary", onclick: () => openMark(i) }, "Quero dar este"));
   }
   if (isOwner()) {
     foot.append(
       el("button", { class: "linkbtn", onclick: () => startEdit(i) }, "Editar"),
-      el("button", { class: "linkbtn", onclick: () => removeItem(i) }, "Excluir")
-    );
+      el("button", { class: "linkbtn", onclick: () => removeItem(i) }, "Excluir"));
   }
-
-  const imgUrl = safeUrl(i.image);
-  const img = el("div", { class: "img" });
-  if (imgUrl) {
-    const im = el("img", { src: imgUrl, alt: i.name || "", loading: "lazy", referrerpolicy: "no-referrer" });
-    im.addEventListener("error", () => { img.replaceChildren((i.name || "?").trim().charAt(0).toUpperCase()); });
-    img.append(im);
-  } else img.append((i.name || "?").trim().charAt(0).toUpperCase());
-
   return el("article", { class: "card" + (taken ? " taken" : "") },
     img,
     el("div", { class: "card-top" }, el("h3", {}, i.name || "Item"), i.price ? el("span", { class: "price" }, i.price) : null),
     i.note ? el("p", {}, i.note) : null,
     stores.length ? el("div", { class: "stores" }, el("span", {}, "Onde comprar:"), stores) : null,
-    foot
-  );
+    foot);
 }
 
 document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
@@ -165,7 +314,7 @@ document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", ()
   render();
 }));
 
-/* ---------- Marcar ---------- */
+/* ---------- marcar presente / doação ---------- */
 let marking = null;
 function openMark(i) {
   marking = i;
@@ -181,101 +330,90 @@ $("#markDialog").addEventListener("close", async () => {
   const name = $("#markName").value.trim().slice(0, 60);
   try { localStorage.setItem("lp-name", name); } catch {}
   try {
-    await updateDoc(doc(db, "items", i.id), { status: kind, by: name, token: myToken, markedAt: serverTimestamp() });
+    await updateDoc(doc(db, "lists", listId, "items", i.id), { status: kind, by: name, token: myToken, markedAt: serverTimestamp() });
     toast(kind === "donation" ? "Marcado como doação. Obrigado!" : "Marcado como presente. Obrigado!");
-  } catch (e) {
-    toast("Não foi possível marcar. Tente de novo.");
-    console.error(e);
-  }
+  } catch (e) { console.error(e); toast("Não foi possível marcar. Tente de novo."); }
 });
-
 async function unmark(i) {
   try {
-    await updateDoc(doc(db, "items", i.id), { status: "free", by: "", token: "", markedAt: null });
+    await updateDoc(doc(db, "lists", listId, "items", i.id), { status: "free", by: "", token: "", markedAt: null });
     toast("Marcação desfeita.");
-  } catch (e) { toast("Não foi possível desfazer."); console.error(e); }
+  } catch (e) { console.error(e); toast("Não foi possível desfazer."); }
 }
 
-/* ---------- Admin ---------- */
+/* ---------- login ---------- */
 $("#adminLink").addEventListener("click", async () => {
-  if (user) { $("#adminPanel").hidden = false; renderAdmin(); $("#adminPanel").scrollIntoView({ behavior: "smooth" }); return; }
-  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
-  catch (e) { toast("Login cancelado ou bloqueado."); console.error(e); }
+  if (!user) {
+    try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+    catch (e) { console.error(e); toast("Login cancelado ou bloqueado pelo navegador."); return; }
+  }
+  const target = listId ? $("#adminPanel") : $("#createPanel");
+  target.scrollIntoView({ behavior: "smooth" });
 });
-
 onAuthStateChanged(auth, (u) => {
   user = u;
-  $("#adminPanel").hidden = !u;
-  $("#adminLink").textContent = u ? "Painel de quem fez a lista" : "Sou quem fez a lista";
-  renderAdmin(); render();
+  renderCreate(); renderAdmin(); render(); renderHome();
 });
+$("#backLink").addEventListener("click", (e) => { e.preventDefault(); history.pushState(null, "", location.pathname); route(); });
+addEventListener("popstate", route);
 
+/* ---------- painel do dono da lista ---------- */
 function renderAdmin() {
   const p = $("#adminPanel");
-  if (!user) { p.hidden = true; return; }
+  if (!listId || !user || !list) { p.hidden = true; return; }
   p.hidden = false;
-  const logout = el("button", { class: "btn ghost", onclick: () => signOut(auth) }, "Sair");
-
-  if (!ownerUid) {
-    p.replaceChildren(
-      el("h2", {}, "Assumir a lista"),
-      el("p", { class: "lead" }, `Você entrou como ${user.email}. Ninguém é dono desta lista ainda. Ao confirmar, só esta conta poderá adicionar, editar e excluir itens.`),
-      el("div", { class: "row" }, logout, el("button", { class: "btn primary", onclick: claim }, "Sou o dono da lista"))
-    );
-    return;
-  }
+  const logout = el("button", { class: "btn ghost", type: "button", onclick: () => signOut(auth) }, "Sair");
   if (!isOwner()) {
-    p.replaceChildren(el("p", { class: "lead" }, `A conta ${user.email} não é a dona desta lista.`), el("div", { class: "row" }, logout));
+    p.replaceChildren(el("p", { class: "lead" }, `A conta ${user.email} não é dona desta lista. Para criar a sua, volte para todas as listas.`),
+      el("div", { class: "row" }, el("a", { href: "#", class: "btn ghost", style: "text-decoration:none" }, "Todas as listas"), logout));
     return;
   }
 
   const editing = editingId ? items.find((x) => x.id === editingId) : null;
   const rooms = [...new Set(items.map((i) => i.room).filter(Boolean))];
-  const f = el("form", { id: "itemForm", class: "admin", style: "padding:0;border:0" },
+  const f = el("form", { class: "admin", style: "padding:0;border:0" },
     el("h2", {}, editing ? "Editar item" : "Adicionar item"),
     el("div", { class: "two" },
       el("label", { class: "field" }, "Nome do item", el("input", { type: "text", id: "fName", required: true, maxlength: 120 })),
       el("label", { class: "field" }, "Cômodo / categoria", el("input", { type: "text", id: "fRoom", list: "roomList", placeholder: "Cozinha", maxlength: 60 })),
-      el("label", { class: "field" }, "Preço aproximado", el("input", { type: "text", id: "fPrice", placeholder: "R$ 120", maxlength: 40 }))
-    ),
+      el("label", { class: "field" }, "Preço aproximado", el("input", { type: "text", id: "fPrice", placeholder: "R$ 120", maxlength: 40 }))),
     el("datalist", { id: "roomList" }, rooms.map((r) => el("option", { value: r }))),
-    el("label", { class: "field" }, "Link da imagem (botão direito na foto do produto → Copiar endereço da imagem)", el("input", { type: "url", id: "fImage", placeholder: "https://…/foto.jpg", maxlength: 1000 })),
+    el("label", { class: "field" }, "Links das lojas (um por linha). A foto é buscada automaticamente pelo primeiro link.",
+      el("textarea", { id: "fStores", rows: 3, placeholder: "https://www.amazon.com.br/...\nhttps://www.magazineluiza.com.br/..." })),
+    el("div", { class: "preview" },
+      el("img", { id: "fPreview", alt: "", hidden: true }),
+      el("label", { class: "field", style: "flex:1" }, "Foto do produto",
+        el("input", { type: "url", id: "fImage", placeholder: "Preenchida sozinha, ou cole o link da imagem", maxlength: 1000 }))),
     el("label", { class: "field" }, "Detalhes (cor, tamanho, voltagem…)", el("input", { type: "text", id: "fNote", maxlength: 300 })),
-    el("label", { class: "field" }, "Onde comprar — uma loja por linha: Nome | https://link",
-      el("textarea", { id: "fStores", rows: 3, placeholder: "Tok&Stok | https://www.tokstok.com.br/...\nAmazon | https://www.amazon.com.br/..." })),
     el("div", { class: "row" },
+      el("button", { type: "button", class: "btn ghost", onclick: () => autoImage(true) }, "Buscar foto pelo link"),
       editing ? el("button", { type: "button", class: "btn ghost", onclick: () => { editingId = null; renderAdmin(); } }, "Cancelar edição") : null,
-      el("button", { class: "btn primary", type: "submit" }, editing ? "Salvar alterações" : "Adicionar à lista")
-    )
-  );
+      el("button", { class: "btn primary", type: "submit" }, editing ? "Salvar alterações" : "Adicionar à lista")));
   f.addEventListener("submit", saveItem);
-
-  const s = el("details", {},
-    el("summary", { style: "cursor:pointer;font-weight:600" }, "Título da página"),
-    el("div", { class: "two", style: "margin-top:12px" },
-      el("label", { class: "field" }, "Etiqueta", el("input", { type: "text", id: "sEyebrow", maxlength: 40 })),
-      el("label", { class: "field" }, "Título", el("input", { type: "text", id: "sTitle", maxlength: 80 })),
-      el("label", { class: "field" }, "Texto de apoio", el("input", { type: "text", id: "sSub", maxlength: 200 }))
-    ),
-    el("div", { class: "row", style: "margin-top:12px" }, el("button", { class: "btn primary", type: "button", onclick: saveSettings }, "Salvar título"))
-  );
+  f.querySelector("#fStores").addEventListener("change", () => autoImage(false));
+  f.querySelector("#fImage").addEventListener("input", showPreview);
 
   const imp = el("details", {},
-    el("summary", { style: "cursor:pointer;font-weight:600" }, "Importar vários itens de uma vez"),
+    el("summary", { style: "cursor:pointer;font-weight:700" }, "Importar vários itens de uma vez"),
     el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
-      el("p", { class: "hint" }, "Um item por linha, separando as colunas por | (ou colando direto de uma planilha). Colunas: Nome | Link da imagem | Link da loja | outro link…"),
-      el("p", { class: "hint" }, el("code", {}, "Jogo de panelas | https://site.com/panela.jpg | https://www.amazon.com.br/... | https://www.magazineluiza.com.br/...")),
+      el("p", { class: "hint" }, "Um item por linha: o nome e depois os links das lojas, separados por | (ou colando de uma planilha). Se não tiver link de imagem, a foto é buscada pelo link da loja."),
+      el("p", { class: "hint" }, el("code", {}, "Jogo de panelas | https://www.amazon.com.br/... | https://www.magazineluiza.com.br/...")),
       el("label", { class: "field" }, "Cômodo / categoria destes itens", el("input", { type: "text", id: "iRoom", list: "roomList", placeholder: "Cozinha", maxlength: 60 })),
       el("textarea", { id: "iText", rows: 6, "aria-label": "Itens para importar" }),
-      el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", onclick: importItems }, "Importar itens"))
-    )
-  );
+      el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", id: "iBtn", onclick: importItems }, "Importar itens"))));
+
+  const s = el("details", {},
+    el("summary", { style: "cursor:pointer;font-weight:700" }, "Nome e texto da lista"),
+    el("div", { class: "two", style: "margin-top:12px" },
+      el("label", { class: "field" }, "Nome da lista", el("input", { type: "text", id: "sTitle", maxlength: 80 })),
+      el("label", { class: "field" }, "Texto de apoio", el("input", { type: "text", id: "sSub", maxlength: 200 }))),
+    el("p", { class: "hint", style: "margin-top:8px" }, "Link para compartilhar: " + location.origin + location.pathname + "#" + listId),
+    el("div", { class: "row", style: "margin-top:12px" }, el("button", { class: "btn primary", type: "button", onclick: saveSettings }, "Salvar")));
 
   p.replaceChildren(
     el("div", { class: "row", style: "justify-content:space-between;align-items:center" },
-      el("span", { class: "eyebrow" }, "Painel de quem fez a lista"), logout),
-    f, imp, s
-  );
+      el("span", { class: "eyebrow" }, "Painel da sua lista"), logout),
+    f, imp, s);
 
   if (editing) {
     $("#fName").value = editing.name || "";
@@ -283,84 +421,87 @@ function renderAdmin() {
     $("#fPrice").value = editing.price || "";
     $("#fNote").value = editing.note || "";
     $("#fImage").value = editing.image || "";
-    $("#fStores").value = (editing.stores || []).map((x) => `${x.label} | ${x.url}`).join("\n");
+    $("#fStores").value = (editing.stores || []).map((x) => x.url).join("\n");
   }
-  $("#sEyebrow").value = $("#eyebrow").textContent;
-  $("#sTitle").value = $("#title").textContent;
-  $("#sSub").value = $("#subtitle").textContent;
+  $("#sTitle").value = list.title || "";
+  $("#sSub").value = list.subtitle || "";
+  showPreview();
 }
 
-async function claim() {
-  try { await setDoc(doc(db, "config", "owner"), { uid: user.uid }); toast("Pronto, a lista é sua."); }
-  catch (e) { toast("Esta lista já tem dono."); console.error(e); }
+function showPreview() {
+  const u = safeUrl($("#fImage")?.value || "");
+  const pv = $("#fPreview");
+  if (!pv) return;
+  if (u) { pv.src = u; pv.hidden = false; } else { pv.hidden = true; pv.removeAttribute("src"); }
 }
 
-function parseStores(txt) {
-  return txt.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-    const [a, b] = l.includes("|") ? l.split("|") : ["", l];
-    const url = (b || "").trim();
-    const label = (a || "").trim() || storeName(url);
-    return { label: label.slice(0, 40), url };
-  }).filter((s) => safeUrl(s.url)).slice(0, 6);
-}
+const linesToUrls = (txt) => txt.split(/\s+/).map((x) => x.trim()).filter((x) => safeUrl(x));
 
-const KNOWN_STORES = {
-  "amazon": "Amazon", "magazineluiza": "Magalu", "magalu": "Magalu", "mercadolivre": "Mercado Livre",
-  "americanas": "Americanas", "casasbahia": "Casas Bahia", "pontofrio": "Ponto", "tokstok": "Tok&Stok",
-  "camicado": "Camicado", "leroymerlin": "Leroy Merlin", "shopee": "Shopee", "carrefour": "Carrefour",
-  "etna": "Etna", "mobly": "Mobly", "madeiramadeira": "MadeiraMadeira", "havan": "Havan", "zarahome": "Zara Home",
-};
-function storeName(url) {
-  try {
-    const host = new URL(url).hostname.replace(/^www\./, "");
-    const key = host.split(".")[0];
-    return KNOWN_STORES[key] || key.charAt(0).toUpperCase() + key.slice(1);
-  } catch { return "Loja"; }
-}
-
-async function importItems() {
-  const room = $("#iRoom").value.trim() || "Outros";
-  const lines = $("#iText").value.split("\n").map((l) => l.trim()).filter(Boolean);
-  const rows = lines.map((l) => l.split(l.includes("\t") ? "\t" : "|").map((c) => c.trim()))
-    .filter((c) => c[0] && !/^nome$/i.test(c[0]));
-  if (!rows.length) { toast("Cole pelo menos uma linha com o nome do item."); return; }
-  let ok = 0;
-  for (const [idx, c] of rows.entries()) {
-    const [name, image, ...links] = c;
-    const stores = links.map((u) => ({ label: storeName(u), url: u })).filter((s) => safeUrl(s.url)).slice(0, 6);
-    try {
-      await addDoc(collection(db, "items"), {
-        name: name.slice(0, 120), room, price: "", note: "", image: safeUrl(image) || "",
-        stores, status: "free", by: "", token: "", order: Date.now() + idx,
-      });
-      ok++;
-    } catch (e) { console.error(e); }
-  }
-  toast(`${ok} de ${rows.length} itens importados.`);
-  if (ok === rows.length) $("#iText").value = "";
+async function autoImage(force) {
+  const imgInput = $("#fImage");
+  if (!force && imgInput.value.trim()) return;
+  const first = linesToUrls($("#fStores").value)[0];
+  if (!first) { if (force) toast("Cole primeiro o link de uma loja."); return; }
+  toast("Buscando a foto do produto…");
+  const img = await fetchProductImage(first);
+  if (img) { imgInput.value = img; showPreview(); toast("Foto encontrada."); }
+  else toast("A loja não liberou a foto. Cole o link da imagem manualmente.");
 }
 
 async function saveItem(e) {
   e.preventDefault();
+  const urls = linesToUrls($("#fStores").value).slice(0, 6);
+  let image = safeUrl($("#fImage").value) || "";
+  if (!image && urls[0]) image = (await fetchProductImage(urls[0])) || "";
   const data = {
     name: $("#fName").value.trim(),
     room: $("#fRoom").value.trim() || "Outros",
     price: $("#fPrice").value.trim(),
     note: $("#fNote").value.trim(),
-    image: safeUrl($("#fImage").value.trim()) || "",
-    stores: parseStores($("#fStores").value),
+    image,
+    stores: urls.map((u) => ({ label: storeName(u), url: u })),
   };
   if (!data.name) return;
   try {
     if (editingId) {
-      await updateDoc(doc(db, "items", editingId), data);
+      await updateDoc(doc(db, "lists", listId, "items", editingId), data);
       editingId = null; toast("Item atualizado.");
     } else {
-      await addDoc(collection(db, "items"), { ...data, status: "free", by: "", token: "", order: Date.now() });
-      toast("Item adicionado.");
+      await addDoc(collection(db, "lists", listId, "items"), { ...data, status: "free", by: "", token: "", order: Date.now() });
+      toast(image ? "Item adicionado." : "Item adicionado sem foto.");
     }
     renderAdmin();
-  } catch (err) { toast("Não foi possível salvar."); console.error(err); }
+  } catch (err) { console.error(err); toast("Não foi possível salvar."); }
+}
+
+async function importItems() {
+  const room = $("#iRoom").value.trim() || "Outros";
+  const rows = $("#iText").value.split("\n").map((l) => l.trim()).filter(Boolean)
+    .map((l) => l.split(l.includes("\t") ? "\t" : "|").map((c) => c.trim()))
+    .filter((c) => c[0] && !/^nome$/i.test(c[0]));
+  if (!rows.length) { toast("Cole pelo menos uma linha com o nome do item."); return; }
+  const btn = $("#iBtn"); btn.disabled = true;
+  let ok = 0, noPhoto = 0;
+  for (const [idx, c] of rows.entries()) {
+    btn.textContent = `Importando ${idx + 1} de ${rows.length}…`;
+    const [name, ...rest] = c;
+    const urls = rest.filter((u) => safeUrl(u));
+    let image = urls.find(looksLikeImage) || "";
+    const storeUrls = urls.filter((u) => u !== image).slice(0, 6);
+    if (!image && storeUrls[0]) image = (await fetchProductImage(storeUrls[0])) || "";
+    if (!image) noPhoto++;
+    try {
+      await addDoc(collection(db, "lists", listId, "items"), {
+        name: name.slice(0, 120), room, price: "", note: "", image,
+        stores: storeUrls.map((u) => ({ label: storeName(u), url: u })),
+        status: "free", by: "", token: "", order: Date.now() + idx,
+      });
+      ok++;
+    } catch (e) { console.error(e); }
+  }
+  btn.disabled = false; btn.textContent = "Importar itens";
+  toast(`${ok} de ${rows.length} itens importados${noPhoto ? ` (${noPhoto} sem foto, dá para editar depois)` : ""}.`);
+  if (ok === rows.length) $("#iText").value = "";
 }
 
 function startEdit(i) {
@@ -377,15 +518,15 @@ async function removeItem(i) {
     return;
   }
   pendingDelete.delete(i.id);
-  try { await deleteDoc(doc(db, "items", i.id)); toast("Item excluído."); }
-  catch (e) { toast("Não foi possível excluir."); console.error(e); }
+  try { await deleteDoc(doc(db, "lists", listId, "items", i.id)); toast("Item excluído."); }
+  catch (e) { console.error(e); toast("Não foi possível excluir."); }
 }
 
 async function saveSettings() {
   try {
-    await setDoc(doc(db, "settings", "main"), {
-      eyebrow: $("#sEyebrow").value.trim(), title: $("#sTitle").value.trim(), subtitle: $("#sSub").value.trim()
-    });
-    toast("Título salvo.");
-  } catch (e) { toast("Não foi possível salvar."); console.error(e); }
+    await updateDoc(doc(db, "lists", listId), { title: $("#sTitle").value.trim() || listId, subtitle: $("#sSub").value.trim() });
+    toast("Lista atualizada.");
+  } catch (e) { console.error(e); toast("Não foi possível salvar."); }
 }
+
+route();
