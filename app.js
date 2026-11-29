@@ -301,7 +301,7 @@ function render() {
     const free = arr.filter((i) => !isTaken(i)).length;
     return el("section", { class: "room" },
       el("div", { class: "room-head" }, el("h2", {}, room), el("small", {}, `${free} disponíve${free === 1 ? "l" : "is"}`)),
-      el("div", { class: "grid" }, arr.map(card)));
+      el("div", { class: "grid" + (view === "dense" ? " dense" : "") }, arr.map(card)));
   }));
 }
 
@@ -342,6 +342,19 @@ function card(i) {
     stores.length ? el("div", { class: "stores" }, el("span", {}, "Onde comprar:"), stores) : null,
     foot);
 }
+
+// Visualização: "big" (desktop 3 colunas / celular 1) ou "dense" (desktop 6 / celular 2). Lembrada por visitante.
+let view = (() => { try { return localStorage.getItem("lp-view") === "dense" ? "dense" : "big"; } catch { return "big"; } })();
+function applyView() {
+  document.querySelectorAll(".view-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === view)));
+  document.querySelectorAll(".grid").forEach((g) => g.classList.toggle("dense", view === "dense"));
+}
+document.querySelectorAll(".view-btn").forEach((b) => b.addEventListener("click", () => {
+  view = b.dataset.v;
+  try { localStorage.setItem("lp-view", view); } catch {}
+  applyView();
+}));
+applyView();
 
 document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
   filter = c.dataset.f;

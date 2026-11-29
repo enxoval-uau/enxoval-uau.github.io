@@ -67,7 +67,34 @@ section.room{display:flex;flex-direction:column;gap:16px}
 .room-head::before{content:"";width:26px;height:22px;flex:none;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 22'%3E%3Cpath d='M12 12C8 4 2 6 1 9c3 0 4 2 3 4 3-1 5 1 5 3 2-1 3-3 3-4z' fill='%2322513c'/%3E%3Cpath d='M14 12c4-8 10-6 11-3-3 0-4 2-3 4-3-1-5 1-5 3-2-1-3-3-3-4z' fill='%23173a2b'/%3E%3Ccircle cx='11' cy='14' r='2.6' fill='%23b8222e'/%3E%3Ccircle cx='15.5' cy='15' r='2.6' fill='%23b8222e'/%3E%3Ccircle cx='13' cy='10.5' r='2.4' fill='%23931a24'/%3E%3C/svg%3E") no-repeat center/contain}
 
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;position:relative}
+.view{display:flex;border:1.5px solid var(--pine);border-radius:8px;overflow:hidden}
+@media (min-width:700px){.view{position:absolute;right:0}}
+.view-btn{display:grid;place-items:center;width:38px;height:34px;border:0;background:transparent;color:var(--pine);cursor:pointer}
+.view-btn+.view-btn{border-left:1.5px solid var(--pine)}
+.view-btn svg{fill:currentColor}
+.view-btn[aria-pressed="true"]{background:var(--pine);color:#fff}
+.view-btn:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+/* Itens: desktop 3 ou 6 colunas; tablet 2 ou 4; celular 1 ou 2 */
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.grid.dense{grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+@media (max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.dense{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}.grid.dense{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+.grid.dense .card{padding:10px;gap:6px}
+.grid.dense .card .img{margin:-10px -10px 0;max-width:calc(100% + 20px)}
+.grid.dense .card .img img{padding:6px}
+.grid.dense .card h3{font-size:.86rem;line-height:1.3}
+.grid.dense .card p{display:none}
+.grid.dense .price{font-size:.78rem}
+.grid.dense .card-top{flex-direction:column;gap:2px}
+.grid.dense .stores{font-size:.74rem;gap:4px}
+.grid.dense .stores span{display:none}
+.grid.dense .stores a{padding:2px 7px}
+.grid.dense .btn{font-size:.78rem;padding:7px 8px;width:100%}
+.grid.dense .pill{font-size:.72rem;padding:4px 8px 4px 18px}
+.grid.dense .pill::before{left:6px}
+.grid.dense .card.taken::before{font-size:.6rem;top:12px;right:-38px;padding:3px 40px}
+.grid.dense .card-foot{gap:6px}
 .card{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px;
   display:flex;flex-direction:column;gap:10px;min-width:0;overflow:hidden}
 .card .img{margin:-14px -14px 0;aspect-ratio:1/1;max-width:calc(100% + 28px);background:var(--mint);
@@ -195,10 +222,20 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
 
   <section class="admin" id="createPanel" hidden></section>
 
-  <div class="filters" id="filters" role="group" aria-label="Filtrar itens">
-    <button class="chip" data-f="all" aria-pressed="true">Todos</button>
-    <button class="chip" data-f="free" aria-pressed="false">Disponíveis</button>
-    <button class="chip" data-f="taken" aria-pressed="false">Reservados</button>
+  <div class="toolbar" id="filters">
+    <div class="filters" role="group" aria-label="Filtrar itens">
+      <button class="chip" data-f="all" aria-pressed="true">Todos</button>
+      <button class="chip" data-f="free" aria-pressed="false">Disponíveis</button>
+      <button class="chip" data-f="taken" aria-pressed="false">Reservados</button>
+    </div>
+    <div class="view" role="group" aria-label="Tamanho dos itens">
+      <button class="view-btn" data-v="big" aria-pressed="true" title="Itens maiores" aria-label="Itens maiores">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="1" y="1" width="7" height="7" rx="1.5"/><rect x="10" y="1" width="7" height="7" rx="1.5"/><rect x="1" y="10" width="7" height="7" rx="1.5"/><rect x="10" y="10" width="7" height="7" rx="1.5"/></svg>
+      </button>
+      <button class="view-btn" data-v="dense" aria-pressed="false" title="Mais itens por linha" aria-label="Mais itens por linha">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="7" y="1" width="4" height="4" rx="1"/><rect x="13" y="1" width="4" height="4" rx="1"/><rect x="1" y="7" width="4" height="4" rx="1"/><rect x="7" y="7" width="4" height="4" rx="1"/><rect x="13" y="7" width="4" height="4" rx="1"/><rect x="1" y="13" width="4" height="4" rx="1"/><rect x="7" y="13" width="4" height="4" rx="1"/><rect x="13" y="13" width="4" height="4" rx="1"/></svg>
+      </button>
+    </div>
   </div>
 
   <main id="list"><div class="status">Carregando a lista…</div></main>
