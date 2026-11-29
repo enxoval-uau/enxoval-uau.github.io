@@ -61,6 +61,39 @@ function storeName(url) {
 const IMG_HOSTS = /(media-amazon\.com|ssl-images-amazon|mlcdn\.com\.br|mlstatic\.com|imgs\.casasbahia|imgs\.pontofrio|imgs\.extra|images-americanas|cdn\.shopify|vteximg|vtexassets|shopeesz|susercontent)/i;
 const looksLikeImage = (u) => /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u) || IMG_HOSTS.test(u);
 
+// Favorito "Adicionar ao Enxoval": roda na página do produto (no navegador de quem monta a lista),
+// lê nome e foto e abre o painel da lista já preenchido.
+function bookmarkletFor(id) {
+  const base = location.origin + location.pathname;
+  const code = `(function(){var m=function(p){var e=document.querySelector('meta[property="'+p+'"],meta[name="'+p+'"]');return e&&e.content};` +
+    `var li=document.querySelector('#landingImage,#imgBlkFront');` +
+    `var img=(li&&(li.getAttribute('data-old-hires')||li.src))||m('og:image')||'';` +
+    `var pt=document.querySelector('#productTitle');` +
+    `var t=((pt&&pt.textContent)||m('og:title')||(document.querySelector('h1')||{}).textContent||document.title||'').replace(/\\s+/g,' ').replace(/ (em até|\\|) .*$/i,'').trim();` +
+    `window.open('${base}?add=1&n='+encodeURIComponent(t.slice(0,120))+'&i='+encodeURIComponent(img)+'&u='+encodeURIComponent(location.href.split('#')[0])+'#${id}','_blank')})();`;
+  return "javascript:" + encodeURIComponent(code);
+}
+// Item vindo do favorito, aguardando o painel do dono abrir.
+let pendingAdd = (() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.get("add")) return null;
+  const v = { name: q.get("n") || "", image: safeUrl(q.get("i") || "") || "", url: safeUrl(q.get("u") || "") || "" };
+  history.replaceState(null, "", location.pathname + location.hash);
+  return v;
+})();
+function applyPendingAdd() {
+  if (!pendingAdd || !isOwner() || !$("#fName")) return;
+  const v = pendingAdd; pendingAdd = null;
+  editingId = null;
+  $("#fName").value = v.name;
+  $("#fImage").value = v.image;
+  $("#fStores").value = v.url;
+  showPreview();
+  $("#adminPanel").scrollIntoView({ behavior: "smooth" });
+  $("#fRoom").focus();
+  toast("Produto carregado. Escolha o cômodo e clique em “Adicionar à lista”.");
+}
+
 // Busca a foto do produto a partir do link da loja (serviço gratuito Microlink, ~50 consultas/dia).
 const imgCache = new Map();
 async function fetchProductImage(pageUrl) {
@@ -70,7 +103,9 @@ async function fetchProductImage(pageUrl) {
   try {
     const r = await fetch("https://api.microlink.io/?url=" + encodeURIComponent(u));
     const j = await r.json();
-    const img = j?.status === "success" ? safeUrl(j.data?.image?.url || "") : null;
+    let img = j?.status === "success" ? safeUrl(j.data?.image?.url || "") : null;
+    // Lojas que bloqueiam devolvem logo, página de erro ou pixel: descarta.
+    if (img && (/logo|error|sprite|placeholder|\.svg(\?|$)|fls-na\.|\/batch\//i.test(img) || !looksLikeImage(img))) img = null;
     imgCache.set(u, img);
     return img;
   } catch { return null; }
@@ -378,7 +413,7 @@ function renderAdmin() {
       el("label", { class: "field" }, "Cômodo / categoria", el("input", { type: "text", id: "fRoom", list: "roomList", placeholder: "Cozinha", maxlength: 60 })),
       el("label", { class: "field" }, "Preço aproximado", el("input", { type: "text", id: "fPrice", placeholder: "R$ 120", maxlength: 40 }))),
     el("datalist", { id: "roomList" }, rooms.map((r) => el("option", { value: r }))),
-    el("label", { class: "field" }, "Links das lojas (um por linha). A foto é buscada automaticamente pelo primeiro link.",
+    el("label", { class: "field" }, "Links das lojas (um por linha)",
       el("textarea", { id: "fStores", rows: 3, placeholder: "https://www.amazon.com.br/...\nhttps://www.magazineluiza.com.br/..." })),
     el("div", { class: "preview" },
       el("img", { id: "fPreview", alt: "", hidden: true }),
@@ -396,7 +431,7 @@ function renderAdmin() {
   const imp = el("details", {},
     el("summary", { style: "cursor:pointer;font-weight:700" }, "Importar vários itens de uma vez"),
     el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
-      el("p", { class: "hint" }, "Um item por linha: o nome e depois os links das lojas, separados por | (ou colando de uma planilha). Se não tiver link de imagem, a foto é buscada pelo link da loja."),
+      el("p", { class: "hint" }, "Um item por linha: o nome e depois os links das lojas, separados por | (ou colando de uma planilha). Se não tiver link de imagem, o site tenta buscar a foto, mas Amazon, Magalu e Casas Bahia costumam bloquear. Para essas lojas, use o favorito acima ou coloque o link da imagem."),
       el("p", { class: "hint" }, el("code", {}, "Jogo de panelas | https://www.amazon.com.br/... | https://www.magazineluiza.com.br/...")),
       el("label", { class: "field" }, "Cômodo / categoria destes itens", el("input", { type: "text", id: "iRoom", list: "roomList", placeholder: "Cozinha", maxlength: 60 })),
       el("textarea", { id: "iText", rows: 6, "aria-label": "Itens para importar" }),
@@ -410,10 +445,20 @@ function renderAdmin() {
     el("p", { class: "hint", style: "margin-top:8px" }, "Link para compartilhar: " + location.origin + location.pathname + "#" + listId),
     el("div", { class: "row", style: "margin-top:12px" }, el("button", { class: "btn primary", type: "button", onclick: saveSettings }, "Salvar")));
 
+  const bm = el("a", { class: "btn primary", href: bookmarkletFor(listId), style: "text-decoration:none;cursor:grab",
+    onclick: (e) => { e.preventDefault(); toast("Arraste este botão para a barra de favoritos."); } }, "➕ Adicionar ao Enxoval");
+  const fav = el("details", { open: items.length === 0 },
+    el("summary", { style: "cursor:pointer;font-weight:700" }, "Adicionar direto da loja (com foto automática)"),
+    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
+      el("p", { class: "hint" }, "1. No computador, arraste o botão abaixo para a barra de favoritos do navegador (Ctrl+Shift+B mostra a barra)."),
+      el("div", {}, bm),
+      el("p", { class: "hint" }, "2. Abra o produto na Amazon, Magalu, Casas Bahia ou qualquer loja e clique no favorito “Adicionar ao Enxoval”."),
+      el("p", { class: "hint" }, "3. Esta página abre com nome, foto e link já preenchidos. É só escolher o cômodo e salvar.")));
+
   p.replaceChildren(
     el("div", { class: "row", style: "justify-content:space-between;align-items:center" },
       el("span", { class: "eyebrow" }, "Painel da sua lista"), logout),
-    f, imp, s);
+    fav, f, imp, s);
 
   if (editing) {
     $("#fName").value = editing.name || "";
@@ -426,6 +471,7 @@ function renderAdmin() {
   $("#sTitle").value = list.title || "";
   $("#sSub").value = list.subtitle || "";
   showPreview();
+  applyPendingAdd();
 }
 
 function showPreview() {
