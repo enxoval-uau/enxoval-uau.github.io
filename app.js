@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, addDoc, getDoc, serverTimestamp
+  getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, addDoc, getDoc, serverTimestamp, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
@@ -123,14 +123,18 @@ let filter = "all";
 let editingId = null;
 let unsubList = null, unsubItems = null;
 
-const isOwner = () => !!user && !!list && list.owner === user.uid;
+const myEmail = () => (user?.email || "").toLowerCase();
+// Dono: quem criou a lista (só ele apaga a lista e gerencia editores).
+const isListOwner = () => !!user && !!list && list.owner === user.uid;
+// Pode editar: dono ou e-mail convidado como editor.
+const isOwner = () => isListOwner() || (!!user && !!list && Array.isArray(list.editors) && list.editors.includes(myEmail()));
 
 /* ---------- rotas: #<id-da-lista> ---------- */
 function route() {
   const id = decodeURIComponent(location.hash.slice(1));
   if (unsubList) { unsubList(); unsubList = null; }
   if (unsubItems) { unsubItems(); unsubItems = null; }
-  editingId = null; filter = "all";
+  editingId = null; filter = "all"; lastInvite = null;
   document.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.f === "all")));
   if (id && /^[a-z0-9-]{2,40}$/.test(id)) openList(id);
   else openHome();
@@ -179,7 +183,8 @@ function renderHome() {
   }
   box.replaceChildren(el("div", { class: "lists" }, lists.map((l) =>
     el("a", { class: "list-card", href: "#" + l.id },
-      user && l.owner === user.uid ? el("span", { class: "mine" }, "Sua lista") : null,
+      user && l.owner === user.uid ? el("span", { class: "mine" }, "Sua lista")
+        : user && (l.editors || []).includes((user.email || "").toLowerCase()) ? el("span", { class: "mine" }, "Você edita") : null,
       el("h3", {}, l.title || l.id),
       l.subtitle ? el("p", {}, l.subtitle) : null,
       el("span", { class: "go" }, "Ver lista →")
@@ -239,7 +244,7 @@ function openList(id) {
   $("#backLink").hidden = false;
   $("#note").hidden = false;
   $("#filters").hidden = false;
-  $("#adminLink").textContent = "Sou quem fez esta lista";
+  $("#adminLink").textContent = "Editar esta lista";
   setHeader("Lista de presentes", "Carregando…", "");
   $("#list").replaceChildren(el("div", { class: "status" }, "Carregando a lista…"));
 
@@ -312,13 +317,15 @@ function card(i) {
     return u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, s.label || storeName(u)) : null;
   }).filter(Boolean);
 
-  const img = el("div", { class: "img" });
+  const media = el("div", { class: "media" });
   const imgUrl = safeUrl(i.image);
+  const noImg = () => { media.classList.add("noimg"); media.replaceChildren(initial(i.name)); if (taken) media.append(el("span", { class: "badge" }, "Reservado")); };
   if (imgUrl) {
     const im = el("img", { src: imgUrl, alt: i.name || "", loading: "lazy", referrerpolicy: "no-referrer" });
-    im.addEventListener("error", () => img.replaceChildren(initial(i.name)));
-    img.append(im);
-  } else img.append(initial(i.name));
+    im.addEventListener("error", noImg);
+    media.append(im);
+    if (taken) media.append(el("span", { class: "badge" }, "Reservado"));
+  } else noImg();
 
   const foot = el("div", { class: "card-foot" });
   if (taken) {
@@ -326,21 +333,24 @@ function card(i) {
     foot.append(i.status === "donation"
       ? el("span", { class: "pill home" }, `Doação de ${who}`)
       : el("span", { class: "pill gift" }, `Presente de ${who}`));
-    if (i.token === myToken || isOwner()) foot.append(el("button", { class: "linkbtn", onclick: () => unmark(i) }, "Desfazer"));
   } else {
     foot.append(el("button", { class: "btn primary", onclick: () => openMark(i) }, "Quero dar pra ele"));
   }
-  if (isOwner()) {
-    foot.append(
-      el("button", { class: "linkbtn", onclick: () => startEdit(i) }, "Editar"),
-      el("button", { class: "linkbtn", onclick: () => removeItem(i) }, "Excluir"));
-  }
+  const tools = [];
+  if (taken && (i.token === myToken || isOwner())) tools.push(el("button", { class: "linkbtn", onclick: () => unmark(i) }, "Desfazer"));
+  if (isOwner()) tools.push(
+    el("button", { class: "linkbtn", onclick: () => startEdit(i) }, "Editar"),
+    el("button", { class: "linkbtn", onclick: () => removeItem(i) }, "Excluir"));
+  if (tools.length) foot.append(el("div", { class: "tools" }, tools));
+
   return el("article", { class: "card" + (taken ? " taken" : "") },
-    img,
-    el("div", { class: "card-top" }, el("h3", {}, i.name || "Item"), i.price ? el("span", { class: "price" }, i.price) : null),
-    i.note ? el("p", {}, i.note) : null,
-    stores.length ? el("div", { class: "stores" }, el("span", {}, "Onde comprar:"), stores) : null,
-    foot);
+    media,
+    el("div", { class: "body" },
+      el("h3", { title: i.name || "" }, i.name || "Item"),
+      i.price ? el("div", { class: "meta" }, el("span", { class: "price" }, i.price)) : null,
+      i.note ? el("p", { class: "note-txt" }, i.note) : null,
+      stores.length ? el("div", { class: "stores", "aria-label": "Onde comprar" }, stores) : null,
+      foot));
 }
 
 // Visualização: "big" (desktop 3 colunas / celular 1) ou "dense" (desktop 6 / celular 2). Lembrada por visitante.
@@ -412,7 +422,7 @@ function renderAdmin() {
   p.hidden = false;
   const logout = el("button", { class: "btn ghost", type: "button", onclick: () => signOut(auth) }, "Sair");
   if (!isOwner()) {
-    p.replaceChildren(el("p", { class: "lead" }, `A conta ${user.email} não é dona desta lista. Para criar a sua, volte para todas as listas.`),
+    p.replaceChildren(el("p", { class: "lead" }, `A conta ${user.email} não tem permissão para editar esta lista. Se você foi convidado, entre com o e-mail que recebeu o convite.`),
       el("div", { class: "row" }, el("a", { href: "#", class: "btn ghost", style: "text-decoration:none" }, "Todas as listas"), logout));
     return;
   }
@@ -480,7 +490,7 @@ function renderAdmin() {
   p.replaceChildren(
     el("div", { class: "row", style: "justify-content:space-between;align-items:center" },
       el("span", { class: "eyebrow" }, "Painel da sua lista"), logout),
-    fav, f, imp, s, del);
+    fav, f, imp, s, isListOwner() ? renderEditors() : null, isListOwner() ? del : null);
 
   if (editing) {
     $("#fName").value = editing.name || "";
@@ -590,8 +600,66 @@ async function removeItem(i) {
   catch (e) { console.error(e); toast("Não foi possível excluir."); }
 }
 
+/* ---------- editores convidados ---------- */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+let lastInvite = null;
+function inviteText(email) {
+  const link = location.origin + location.pathname + "#" + listId;
+  return `Oi! Você foi convidado(a) para ajudar a montar a lista de presentes "${list.title || listId}".\n\n` +
+    `1. Abra: ${link}\n2. Clique em "Editar esta lista", no fim da página\n3. Entre com o Google usando este e-mail: ${email}\n\nPronto, você já pode adicionar e editar os itens.`;
+}
+function renderEditors() {
+  const editors = Array.isArray(list.editors) ? list.editors : [];
+  const box = el("details", { open: !!lastInvite },
+    el("summary", { style: "cursor:pointer;font-weight:700" }, `Pessoas que podem editar (${editors.length + 1})`),
+    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
+      el("p", { class: "hint" }, "Quem você adicionar aqui pode incluir, editar e excluir itens e mudar o nome da lista. Só você pode apagar a lista e gerenciar essas pessoas."),
+      el("ul", { class: "editors" },
+        el("li", {}, el("span", {}, user.email), el("small", {}, "dono")),
+        editors.map((e) => el("li", {}, el("span", {}, e),
+          el("button", { class: "linkbtn", type: "button", onclick: () => removeEditor(e) }, "Remover")))),
+      el("div", { class: "invite-row" },
+        el("input", { type: "email", id: "eEmail", placeholder: "email@gmail.com", autocomplete: "off", "aria-label": "E-mail de quem vai editar" }),
+        el("button", { class: "btn primary", type: "button", onclick: addEditor }, "Convidar")),
+      lastInvite ? inviteBox(lastInvite) : null));
+  return box;
+}
+function inviteBox(email) {
+  const text = inviteText(email);
+  const subject = `Convite para editar a lista "${list.title || listId}"`;
+  return el("div", { class: "invite" },
+    el("p", { class: "hint" }, el("b", {}, `${email} já tem acesso. `), "Agora envie o convite:"),
+    el("textarea", { rows: 6, readonly: true, id: "inviteText" }, text),
+    el("div", { class: "row", style: "justify-content:flex-start" },
+      el("a", { class: "btn primary", style: "text-decoration:none", href: `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` }, "Enviar por e-mail"),
+      el("a", { class: "btn ghost", style: "text-decoration:none", target: "_blank", rel: "noopener", href: `https://wa.me/?text=${encodeURIComponent(text)}` }, "Enviar no WhatsApp"),
+      el("button", { class: "btn ghost", type: "button", onclick: async () => {
+        try { await navigator.clipboard.writeText(text); toast("Convite copiado."); }
+        catch { const t = $("#inviteText"); t.select(); toast("Selecionei o texto. Use Ctrl+C para copiar."); }
+      } }, "Copiar convite")));
+}
+async function addEditor() {
+  const email = $("#eEmail").value.trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) { toast("Digite um e-mail válido."); return; }
+  if (email === myEmail()) { toast("Você já é o dono da lista."); return; }
+  if ((list.editors || []).includes(email)) { lastInvite = email; renderAdmin(); return; }
+  if ((list.editors || []).length >= 10) { toast("Limite de 10 pessoas por lista."); return; }
+  try {
+    lastInvite = email;
+    await updateDoc(doc(db, "lists", listId), { editors: arrayUnion(email) });
+    toast("Acesso liberado. Envie o convite.");
+  } catch (e) { console.error(e); lastInvite = null; toast("Não foi possível adicionar."); }
+}
+async function removeEditor(email) {
+  try {
+    if (lastInvite === email) lastInvite = null;
+    await updateDoc(doc(db, "lists", listId), { editors: arrayRemove(email) });
+    toast(`${email} não pode mais editar.`);
+  } catch (e) { console.error(e); toast("Não foi possível remover."); }
+}
+
 async function deleteList() {
-  if (!isOwner()) return;
+  if (!isListOwner()) return;
   if ($("#dConfirm").value.trim() !== listId) { toast(`Digite “${listId}” para confirmar.`); return; }
   const id = listId;
   const btn = $("#dBtn"); btn.disabled = true; btn.textContent = "Apagando…";
