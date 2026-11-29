@@ -33,6 +33,11 @@ const isTaken = (i) => TAKEN.has(i.status);
 const safeUrl = (u) => (typeof u === "string" && /^https:\/\//i.test(u.trim()) ? u.trim() : null);
 const slugify = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+const SVG_NS = "http://www.w3.org/2000/svg";
+function starSvg() {
+  const s = document.createElementNS(SVG_NS, "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", "star");
+  const p = document.createElementNS(SVG_NS, "path"); p.setAttribute("d", "M8 1.2l2.1 4.3 4.7.7-3.4 3.3.8 4.7L8 12l-4.2 2.2.8-4.7L1.2 6.2l4.7-.7z"); s.append(p); return s;
+}
 const initial = (s) => (s || "?").trim().charAt(0).toUpperCase();
 
 const myToken = (() => {
@@ -269,7 +274,7 @@ function openList(id) {
   unsubItems = onSnapshot(collection(db, "lists", id, "items"), (snap) => {
     itemsLoaded = true; clearTimeout(timer);
     items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    items.sort((a, b) => (a.room || "").localeCompare(b.room || "", "pt") || (a.order ?? 0) - (b.order ?? 0));
+    items.sort((a, b) => (a.room || "").localeCompare(b.room || "", "pt") || (b.favorite === true) - (a.favorite === true) || (a.order ?? 0) - (b.order ?? 0));
     render();
   }, (err) => {
     clearTimeout(timer); console.error(err);
@@ -293,9 +298,9 @@ function render() {
       : "Esta lista ainda não tem itens. Volte daqui a pouco!"));
     return;
   }
-  const visible = items.filter((i) => filter === "all" || (filter === "free" ? !isTaken(i) : isTaken(i)));
+  const visible = items.filter((i) => filter === "all" || (filter === "fav" ? i.favorite === true : filter === "free" ? !isTaken(i) : isTaken(i)));
   if (!visible.length) {
-    box.replaceChildren(el("div", { class: "empty" }, filter === "free" ? "Todos os itens já foram garantidos. Obrigado!" : "Nenhum item reservado ainda."));
+    box.replaceChildren(el("div", { class: "empty" }, filter === "free" ? "Todos os itens já foram garantidos. Obrigado!" : filter === "fav" ? "Nenhum item marcado como favorito." : "Nenhum item reservado ainda."));
     return;
   }
   const rooms = new Map();
@@ -321,12 +326,14 @@ function card(i) {
 
   const media = el("div", { class: "media" });
   const imgUrl = safeUrl(i.image);
-  const noImg = () => { media.classList.add("noimg"); media.replaceChildren(initial(i.name)); if (taken) media.append(el("span", { class: "badge" }, "Reservado")); };
+  const favBadge = () => i.favorite === true ? el("span", { class: "fav-badge", title: "Favorito: item muito importante para nós" }, starSvg(), el("span", { class: "fav-txt" }, "Favorito")) : null;
+  const noImg = () => { media.classList.add("noimg"); media.replaceChildren(initial(i.name)); if (taken) media.append(el("span", { class: "badge" }, "Reservado")); const fb = favBadge(); if (fb) media.append(fb); };
   if (imgUrl) {
     const im = el("img", { src: imgUrl, alt: i.name || "", loading: "lazy", referrerpolicy: "no-referrer" });
     im.addEventListener("error", noImg);
     media.append(im);
     if (taken) media.append(el("span", { class: "badge" }, "Reservado"));
+    const fb = favBadge(); if (fb) media.append(fb);
   } else noImg();
 
   const foot = el("div", { class: "card-foot" });
@@ -345,7 +352,7 @@ function card(i) {
     el("button", { class: "linkbtn", onclick: () => removeItem(i) }, "Excluir"));
   if (tools.length) foot.append(el("div", { class: "tools" }, tools));
 
-  return el("article", { class: "card" + (taken ? " taken" : "") },
+  return el("article", { class: "card" + (taken ? " taken" : "") + (i.favorite === true ? " fav" : "") },
     media,
     el("div", { class: "body" },
       el("h3", { title: i.name || "" }, i.name || "Item"),
@@ -445,6 +452,7 @@ function renderAdmin() {
       el("label", { class: "field", style: "flex:1" }, "Foto do produto",
         el("input", { type: "url", id: "fImage", placeholder: "Preenchida sozinha, ou cole o link da imagem", maxlength: 1000 }))),
     el("label", { class: "field" }, "Detalhes (cor, tamanho, voltagem…)", el("input", { type: "text", id: "fNote", maxlength: 300 })),
+    el("label", { class: "fav-check" }, el("input", { type: "checkbox", id: "fFav" }), starSvg(), el("span", {}, el("b", {}, "Favorito"), " — mostrar este item como muito importante")),
     el("div", { class: "row" },
       el("button", { type: "button", class: "btn ghost", onclick: () => autoImage(true) }, "Buscar foto pelo link"),
       editing ? el("button", { type: "button", class: "btn ghost", onclick: () => { editingId = null; renderAdmin(); } }, "Cancelar edição") : null,
@@ -499,6 +507,7 @@ function renderAdmin() {
     $("#fRoom").value = editing.room || "";
     $("#fPrice").value = editing.price || "";
     $("#fNote").value = editing.note || "";
+    $("#fFav").checked = editing.favorite === true;
     $("#fImage").value = editing.image || "";
     $("#fStores").value = (editing.stores || []).map((x) => x.url).join("\n");
   }
@@ -538,6 +547,7 @@ async function saveItem(e) {
     room: $("#fRoom").value.trim() || "Outros",
     price: $("#fPrice").value.trim(),
     note: $("#fNote").value.trim(),
+    favorite: $("#fFav").checked,
     image,
     stores: urls.map((u) => ({ label: storeName(u), url: u })),
   };

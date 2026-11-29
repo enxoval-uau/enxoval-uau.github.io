@@ -203,6 +203,21 @@ input[type=text],input[type=url],textarea{font:inherit;font-weight:400;color:var
 .ms-add{display:grid;grid-template-columns:110px 1fr;gap:10px}
 @media (max-width:500px){.ms-add{grid-template-columns:1fr}}
 input[type=number]{font:inherit;color:var(--ink);background:var(--snow);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:100%}
+/* favorito: estrela dourada na foto e borda dourada no card */
+.star{width:1em;height:1em;fill:currentColor;flex:none}
+.card.fav{box-shadow:0 0 0 2px var(--gold), 0 10px 24px -14px rgba(217,165,74,.7)}
+.card.fav:hover{box-shadow:0 0 0 2px var(--gold), 0 16px 30px -16px rgba(217,165,74,.8)}
+.fav-badge{position:absolute;right:10px;top:10px;z-index:1;display:inline-flex;align-items:center;gap:5px;background:var(--gold);color:#3b2a06;
+  font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:99px;box-shadow:0 3px 8px rgba(0,0,0,.18)}
+.fav-badge .star{width:12px;height:12px}
+.grid.dense .fav-badge{right:6px;top:6px;padding:4px;font-size:.6rem}
+.grid.dense .fav-badge .fav-txt{display:none}
+.card.taken .fav-badge{opacity:.75}
+.fav-check{display:flex;align-items:center;gap:8px;font-size:.9rem;cursor:pointer;padding:10px 12px;border:1px dashed var(--gold);border-radius:8px;background:#fdf7ea}
+.fav-check .star{color:var(--gold);width:18px;height:18px}
+.fav-check input{width:18px;height:18px;accent-color:var(--gold);margin:0}
+.chip-fav{border-color:var(--gold);color:#8a6418}
+.chip-fav[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#3b2a06}
 footer{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--muted);font-size:.85rem;text-align:center}
 footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
 @media (max-width:420px){.opts{grid-template-columns:1fr}}
@@ -265,6 +280,7 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
       <button class="chip" data-f="all" aria-pressed="true">Todos</button>
       <button class="chip" data-f="free" aria-pressed="false">Disponíveis</button>
       <button class="chip" data-f="taken" aria-pressed="false">Reservados</button>
+      <button class="chip chip-fav" data-f="fav" aria-pressed="false">Favoritos</button>
     </div>
     <div class="view" role="group" aria-label="Tamanho dos itens">
       <button class="view-btn" data-v="big" aria-pressed="true" title="Itens maiores" aria-label="Itens maiores">
