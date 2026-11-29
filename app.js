@@ -455,10 +455,19 @@ function renderAdmin() {
       el("p", { class: "hint" }, "2. Abra o produto na Amazon, Magalu, Casas Bahia ou qualquer loja e clique no favorito “Adicionar ao Enxoval”."),
       el("p", { class: "hint" }, "3. Esta página abre com nome, foto e link já preenchidos. É só escolher o cômodo e salvar.")));
 
+  const del = el("details", {},
+    el("summary", { style: "cursor:pointer;font-weight:700;color:var(--berry)" }, "Apagar esta lista"),
+    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
+      el("p", { class: "hint" }, `Apaga a lista e todos os ${items.length} itens dela, inclusive as marcações dos convidados. Não dá para desfazer.`),
+      el("label", { class: "field" }, `Para confirmar, digite o endereço da lista: ${listId}`,
+        el("input", { type: "text", id: "dConfirm", autocomplete: "off" })),
+      el("div", { class: "row" },
+        el("button", { class: "btn primary", type: "button", id: "dBtn", style: "background:var(--berry-dark)", onclick: deleteList }, "Apagar lista definitivamente"))));
+
   p.replaceChildren(
     el("div", { class: "row", style: "justify-content:space-between;align-items:center" },
       el("span", { class: "eyebrow" }, "Painel da sua lista"), logout),
-    fav, f, imp, s);
+    fav, f, imp, s, del);
 
   if (editing) {
     $("#fName").value = editing.name || "";
@@ -566,6 +575,25 @@ async function removeItem(i) {
   pendingDelete.delete(i.id);
   try { await deleteDoc(doc(db, "lists", listId, "items", i.id)); toast("Item excluído."); }
   catch (e) { console.error(e); toast("Não foi possível excluir."); }
+}
+
+async function deleteList() {
+  if (!isOwner()) return;
+  if ($("#dConfirm").value.trim() !== listId) { toast(`Digite “${listId}” para confirmar.`); return; }
+  const id = listId;
+  const btn = $("#dBtn"); btn.disabled = true; btn.textContent = "Apagando…";
+  try {
+    // Itens primeiro: as regras conferem o dono pela lista, que precisa existir ainda.
+    for (const i of [...items]) await deleteDoc(doc(db, "lists", id, "items", i.id));
+    await deleteDoc(doc(db, "lists", id));
+    toast("Lista apagada.");
+    history.pushState(null, "", location.pathname);
+    route();
+  } catch (e) {
+    console.error(e);
+    btn.disabled = false; btn.textContent = "Apagar lista definitivamente";
+    toast("Não foi possível apagar a lista. Tente de novo.");
+  }
 }
 
 async function saveSettings() {
