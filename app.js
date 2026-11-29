@@ -328,7 +328,7 @@ function card(i) {
       : el("span", { class: "pill gift" }, `Presente de ${who}`));
     if (i.token === myToken || isOwner()) foot.append(el("button", { class: "linkbtn", onclick: () => unmark(i) }, "Desfazer"));
   } else {
-    foot.append(el("button", { class: "btn primary", onclick: () => openMark(i) }, "Quero dar este"));
+    foot.append(el("button", { class: "btn primary", onclick: () => openMark(i) }, "Quero dar pra ele"));
   }
   if (isOwner()) {
     foot.append(
