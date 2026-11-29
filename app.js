@@ -167,6 +167,7 @@ function openHome() {
   $("#note").hidden = true;
   $("#filters").hidden = true;
   $("#progress").hidden = true;
+  $("#milestone").hidden = true;
   $("#adminPanel").hidden = true;
   $("#adminLink").textContent = "Criar minha lista";
   renderCreate();
@@ -256,7 +257,7 @@ function openList(id) {
     if (!s.exists()) {
       clearTimeout(timer);
       setHeader("Lista de presentes", "Lista não encontrada", "Confira o link ou volte para ver todas as listas.");
-      $("#note").hidden = true; $("#filters").hidden = true; $("#progress").hidden = true;
+      $("#note").hidden = true; $("#filters").hidden = true; $("#progress").hidden = true; $("#milestone").hidden = true;
       $("#list").replaceChildren(el("div", { class: "empty" }, el("a", { href: "#", class: "btn primary", style: "text-decoration:none" }, "Ver todas as listas")));
       return;
     }
@@ -283,6 +284,7 @@ function render() {
   $("#progress").hidden = total === 0;
   $("#barFill").style.width = total ? (taken / total) * 100 + "%" : "0";
   $("#progressText").textContent = `${taken} de ${total} presentes já garantidos`;
+  renderMilestone(total ? Math.floor((taken / total) * 100) : 0);
 
   const box = $("#list");
   if (total === 0) {
@@ -490,7 +492,7 @@ function renderAdmin() {
   p.replaceChildren(
     el("div", { class: "row", style: "justify-content:space-between;align-items:center" },
       el("span", { class: "eyebrow" }, "Painel da sua lista"), logout),
-    fav, f, imp, s, isListOwner() ? renderEditors() : null, isListOwner() ? del : null);
+    fav, f, imp, s, renderMilestonesAdmin(), isListOwner() ? renderEditors() : null, isListOwner() ? del : null);
 
   if (editing) {
     $("#fName").value = editing.name || "";
@@ -675,6 +677,95 @@ async function deleteList() {
     btn.disabled = false; btn.textContent = "Apagar lista definitivamente";
     toast("Não foi possível apagar a lista. Tente de novo.");
   }
+}
+
+/* ---------- imagens por porcentagem do enxoval ---------- */
+const safeImg = (u) => (typeof u === "string" && (/^https:\/\//i.test(u) || /^data:image\/(jpeg|png|webp);base64,/i.test(u)) ? u : null);
+const milestones = () => (Array.isArray(list?.milestones) ? list.milestones : [])
+  .filter((m) => safeImg(m.image) && m.pct >= 0 && m.pct <= 100).sort((a, b) => a.pct - b.pct);
+
+function renderMilestone(pct) {
+  const fig = $("#milestone");
+  const reached = milestones().filter((m) => m.pct <= pct).pop();
+  if (!listId || !reached) { fig.hidden = true; return; }
+  if ($("#msImg").getAttribute("src") !== reached.image) $("#msImg").src = reached.image;
+  $("#msCap").textContent = reached.caption || `${reached.pct}% do enxoval garantido!`;
+  fig.hidden = false;
+}
+
+// Reduz a foto (max. 800px, JPEG) para caber no banco gratuito.
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 800 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      let q = 0.8, out = c.toDataURL("image/jpeg", q);
+      while (out.length > 140000 && q > 0.35) { q -= 0.1; out = c.toDataURL("image/jpeg", q); }
+      resolve(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("imagem invalida")); };
+    img.src = url;
+  });
+}
+
+let msPending = null; // imagem escolhida aguardando "Adicionar"
+let msOpen = false;
+function renderMilestonesAdmin() {
+  const ms = milestones();
+  const box = el("details", { open: msOpen },
+    el("summary", { style: "cursor:pointer;font-weight:700" }, `Imagens do progresso (${ms.length})`),
+    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
+      el("p", { class: "hint" }, "Escolha uma imagem para cada porcentagem da lista garantida. O topo da página mostra a imagem do maior marco já alcançado. Exemplo: 0% a casa vazia, 50% a cozinha montada, 100% a foto do casal."),
+      ms.length ? el("ul", { class: "ms-list" }, ms.map((m) => el("li", {},
+        el("span", { class: "pct" }, m.pct + "%"),
+        el("img", { src: m.image, alt: "" }),
+        el("span", { class: "cap" }, m.caption || "Sem legenda"),
+        el("button", { class: "linkbtn", type: "button", onclick: () => removeMilestone(m) }, "Remover")))) : null,
+      el("div", { class: "ms-add" },
+        el("label", { class: "field" }, "Porcentagem", el("input", { type: "number", id: "msPct", min: 0, max: 100, step: 1, placeholder: "50" })),
+        el("label", { class: "field" }, "Legenda (opcional)", el("input", { type: "text", id: "msCaption", maxlength: 80, placeholder: "Metade do caminho!" }))),
+      el("label", { class: "field" }, "Imagem: envie do computador ou celular…", el("input", { type: "file", id: "msFile", accept: "image/*" })),
+      el("label", { class: "field" }, "…ou cole o link de uma imagem", el("input", { type: "url", id: "msUrl", placeholder: "https://…" })),
+      el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", id: "msBtn", onclick: addMilestone }, "Adicionar imagem"))));
+  box.addEventListener("toggle", () => { msOpen = box.open; });
+  box.querySelector("#msFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0]; msPending = null;
+    if (!f) return;
+    try { msPending = await compressImage(f); toast("Imagem pronta. Clique em “Adicionar imagem”."); }
+    catch { toast("Não consegui ler essa imagem. Tente outra."); }
+  });
+  return box;
+}
+
+async function addMilestone() {
+  const raw = $("#msPct").value;
+  const pct = Math.round(Number(raw));
+  if (raw === "" || !Number.isFinite(pct) || pct < 0 || pct > 100) { toast("Digite uma porcentagem de 0 a 100."); return; }
+  const image = msPending || safeUrl($("#msUrl").value) || null;
+  if (!image) { toast("Escolha um arquivo ou cole o link de uma imagem."); return; }
+  const others = milestones().filter((m) => m.pct !== pct);
+  if (others.length >= 8) { toast("Máximo de 8 imagens por lista."); return; }
+  const next = [...others, { pct, image, caption: $("#msCaption").value.trim().slice(0, 80) }].sort((a, b) => a.pct - b.pct);
+  const btn = $("#msBtn"); btn.disabled = true;
+  try {
+    msOpen = true;
+    await updateDoc(doc(db, "lists", listId), { milestones: next });
+    msPending = null;
+    toast(`Imagem de ${pct}% salva.`);
+  } catch (e) { console.error(e); toast("Não foi possível salvar. Tente uma imagem menor."); btn.disabled = false; }
+}
+
+async function removeMilestone(m) {
+  try {
+    msOpen = true;
+    await updateDoc(doc(db, "lists", listId), { milestones: milestones().filter((x) => x.pct !== m.pct) });
+    toast(`Imagem de ${m.pct}% removida.`);
+  } catch (e) { console.error(e); toast("Não foi possível remover."); }
 }
 
 async function saveSettings() {

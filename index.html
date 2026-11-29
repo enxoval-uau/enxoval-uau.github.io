@@ -188,6 +188,21 @@ input[type=text],input[type=url],textarea{font:inherit;font-weight:400;color:var
 .invite-row input{flex:1;min-width:200px;font:inherit;color:var(--ink);background:var(--snow);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
 .invite{display:flex;flex-direction:column;gap:8px;background:var(--mint);border-radius:8px;padding:12px}
 .invite textarea{font-size:.85rem}
+/* imagem do marco de progresso, estilo foto polaroid presa no topo */
+.milestone{margin:14px 0 0;background:#fff;padding:10px 10px 12px;border-radius:4px;transform:rotate(-1.5deg);
+  box-shadow:0 14px 30px -12px rgba(0,0,0,.5);width:min(300px,80vw);display:flex;flex-direction:column;gap:8px;position:relative}
+.milestone::before{content:"";position:absolute;top:-10px;left:50%;width:70px;height:20px;margin-left:-35px;background:rgba(217,165,74,.75);transform:rotate(2deg)}
+.milestone img{width:100%;max-width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:2px;background:var(--mint)}
+.milestone figcaption{font-family:var(--script);font-size:1.45rem;color:var(--pine);line-height:1.15;text-align:center}
+.ms-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px}
+.ms-list li{display:flex;align-items:center;gap:12px;padding:8px 12px;min-width:0}
+.ms-list li+li{border-top:1px solid var(--line)}
+.ms-list img{width:56px;height:42px;object-fit:cover;border-radius:4px;flex:none;background:var(--mint)}
+.ms-list .pct{font-weight:800;color:var(--berry);font-variant-numeric:tabular-nums;width:3.2em;flex:none}
+.ms-list .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.ms-add{display:grid;grid-template-columns:110px 1fr;gap:10px}
+@media (max-width:500px){.ms-add{grid-template-columns:1fr}}
+input[type=number]{font:inherit;color:var(--ink);background:var(--snow);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:100%}
 footer{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--muted);font-size:.85rem;text-align:center}
 footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
 @media (max-width:420px){.opts{grid-template-columns:1fr}}
@@ -228,6 +243,10 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
       <div class="bar"><i id="barFill"></i></div>
       <small id="progressText"></small>
     </div>
+    <figure class="milestone" id="milestone" hidden>
+      <img id="msImg" alt="">
+      <figcaption id="msCap"></figcaption>
+    </figure>
   </div>
 </header>
 

@@ -21,13 +21,13 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.owner == request.auth.uid
         && listId.matches('^[a-z0-9-]{2,40}$');
-      // Dono altera tudo (menos o próprio dono); editores só nome e texto.
+      // Dono altera tudo (menos o próprio dono); editores só nome, texto e imagens do progresso.
       allow update: if request.auth != null && (
         (resource.data.owner == request.auth.uid
           && request.resource.data.owner == resource.data.owner
           && request.resource.data.get('editors', []).size() <= 10)
         || (canEditData(resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'subtitle']))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'subtitle', 'milestones']))
       );
       allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
 
