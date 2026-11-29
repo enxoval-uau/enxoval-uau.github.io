@@ -69,7 +69,16 @@ section.room{display:flex;flex-direction:column;gap:16px}
 
 .toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;position:relative}
 .view{display:flex;border:1.5px solid var(--pine);border-radius:8px;overflow:hidden}
-@media (min-width:700px){.view{position:absolute;right:0}}
+.toolbar-right{display:flex;gap:8px;align-items:center}
+@media (min-width:1000px){.toolbar-right{position:absolute;right:0}}
+.sort{position:relative;display:flex;align-items:center;color:var(--pine)}
+.sort svg{position:absolute;left:10px;width:15px;height:15px;pointer-events:none}
+.sort select{appearance:none;-webkit-appearance:none;font:inherit;font-weight:700;font-size:.86rem;color:var(--pine);background:transparent;
+  border:1.5px solid var(--pine);border-radius:8px;height:37px;padding:0 30px 0 32px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23173a2b' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center;background-size:10px 6px}
+.sort select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .view-btn{display:grid;place-items:center;width:38px;height:34px;border:0;background:transparent;color:var(--pine);cursor:pointer}
 .view-btn+.view-btn{border-left:1.5px solid var(--pine)}
 .view-btn svg{fill:currentColor}
@@ -323,6 +332,17 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
       <button class="chip" data-f="taken" aria-pressed="false">Reservados</button>
       <button class="chip chip-fav" data-f="fav" aria-pressed="false">Favoritos</button>
     </div>
+    <div class="toolbar-right">
+    <label class="sort">
+      <span class="sr-only">Ordenar itens</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2v11M1.5 10.5 4 13l2.5-2.5M11 14V3M8.5 5.5 11 3l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <select id="sortSel" aria-label="Ordenar itens">
+        <option value="default">Destaques primeiro</option>
+        <option value="price-asc">Menor preço</option>
+        <option value="price-desc">Maior preço</option>
+        <option value="az">Ordem alfabética</option>
+      </select>
+    </label>
     <div class="view" role="group" aria-label="Tamanho dos itens">
       <button class="view-btn" data-v="big" aria-pressed="true" title="Itens maiores" aria-label="Itens maiores">
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="1" y="1" width="7" height="7" rx="1.5"/><rect x="10" y="1" width="7" height="7" rx="1.5"/><rect x="1" y="10" width="7" height="7" rx="1.5"/><rect x="10" y="10" width="7" height="7" rx="1.5"/></svg>
@@ -330,6 +350,7 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
       <button class="view-btn" data-v="dense" aria-pressed="false" title="Mais itens por linha" aria-label="Mais itens por linha">
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="7" y="1" width="4" height="4" rx="1"/><rect x="13" y="1" width="4" height="4" rx="1"/><rect x="1" y="7" width="4" height="4" rx="1"/><rect x="7" y="7" width="4" height="4" rx="1"/><rect x="13" y="7" width="4" height="4" rx="1"/><rect x="1" y="13" width="4" height="4" rx="1"/><rect x="7" y="13" width="4" height="4" rx="1"/><rect x="13" y="13" width="4" height="4" rx="1"/></svg>
       </button>
+    </div>
     </div>
   </div>
 
@@ -376,6 +397,6 @@ footer .sign{font-family:var(--script);font-size:1.6rem;color:var(--berry)}
   addEventListener("resize", size); size(); draw();
 })();
 </script>
-<script type="module" src="app.js?v=202611291938"></script>
+<script type="module" src="app.js?v=202611291953"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@ import {
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { firebaseConfig } from "./config.js?v=202611291938";
+import { firebaseConfig } from "./config.js?v=202611291953";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -315,7 +315,7 @@ function render() {
     const free = arr.filter((i) => !isTaken(i)).length;
     return el("section", { class: "room" },
       el("div", { class: "room-head" }, el("h2", {}, room), el("small", {}, `${free} disponíve${free === 1 ? "l" : "is"}`)),
-      el("div", { class: "grid" + (view === "dense" ? " dense" : "") }, arr.map(card)));
+      el("div", { class: "grid" + (view === "dense" ? " dense" : "") }, sortItems(arr).map(card)));
   }));
 }
 
@@ -365,6 +365,29 @@ function card(i) {
 }
 
 // Visualização: "big" (desktop 3 colunas / celular 1) ou "dense" (desktop 6 / celular 2). Lembrada por visitante.
+// Ordenação da vitrine (dentro de cada cômodo). Lembrada por visitante.
+const SORTS = ["default", "price-asc", "price-desc", "az"];
+let sortBy = (() => { try { const v = localStorage.getItem("lp-sort"); return SORTS.includes(v) ? v : "default"; } catch { return "default"; } })();
+function sortItems(arr) {
+  if (sortBy === "default") return arr;
+  const out = [...arr];
+  if (sortBy === "az") return out.sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt", { sensitivity: "base" }));
+  const dir = sortBy === "price-asc" ? 1 : -1;
+  return out.sort((a, b) => {
+    const pa = parsePrice(a.price), pb = parsePrice(b.price);
+    if (pa == null && pb == null) return (a.name || "").localeCompare(b.name || "", "pt");
+    if (pa == null) return 1;   // sem preço sempre no fim
+    if (pb == null) return -1;
+    return (pa - pb) * dir;
+  });
+}
+$("#sortSel").value = sortBy;
+$("#sortSel").addEventListener("change", (e) => {
+  sortBy = SORTS.includes(e.target.value) ? e.target.value : "default";
+  try { localStorage.setItem("lp-sort", sortBy); } catch {}
+  render();
+});
+
 let view = (() => { try { return localStorage.getItem("lp-view") === "dense" ? "dense" : "big"; } catch { return "big"; } })();
 function applyView() {
   document.querySelectorAll(".view-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === view)));
