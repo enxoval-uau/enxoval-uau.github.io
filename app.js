@@ -88,6 +88,7 @@ let pendingAdd = (() => {
 })();
 function applyPendingAdd() {
   if (!pendingAdd || !isOwner() || !$("#fName")) return;
+  if (adminTab !== "items") { adminTab = "items"; renderAdmin(); return; }
   const v = pendingAdd; pendingAdd = null;
   editingId = null;
   $("#fName").value = v.name;
@@ -139,7 +140,7 @@ function route() {
   const id = decodeURIComponent(location.hash.slice(1));
   if (unsubList) { unsubList(); unsubList = null; }
   if (unsubItems) { unsubItems(); unsubItems = null; }
-  editingId = null; filter = "all"; lastInvite = null;
+  editingId = null; filter = "all"; lastInvite = null; adminTab = "items";
   document.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.f === "all")));
   if (id && /^[a-z0-9-]{2,40}$/.test(id)) openList(id);
   else openHome();
@@ -425,6 +426,13 @@ $("#backLink").addEventListener("click", (e) => { e.preventDefault(); history.pu
 addEventListener("popstate", route);
 
 /* ---------- painel do dono da lista ---------- */
+// Painel em duas abas: "Itens" (cadastro) e "Configurações" (a lista em si).
+let adminTab = "items";
+function paneCard(title, desc, ...content) {
+  return el("section", { class: "pane-card" },
+    el("div", { class: "pane-head" }, el("h3", {}, title), desc ? el("p", { class: "hint" }, desc) : null),
+    ...content);
+}
 function renderAdmin() {
   const p = $("#adminPanel");
   if (!listId || !user || !list) { p.hidden = true; return; }
@@ -436,10 +444,40 @@ function renderAdmin() {
     return;
   }
 
+  const tabBtn = (id, label) => el("button", { type: "button", class: "tab", role: "tab", "aria-selected": String(adminTab === id),
+    onclick: () => { adminTab = id; renderAdmin(); } }, label);
+  const head = el("div", { class: "panel-head" },
+    el("div", { class: "panel-title" },
+      el("span", { class: "eyebrow" }, isListOwner() ? "Painel da sua lista" : "Você edita esta lista"),
+      el("span", { class: "who" }, user.email)),
+    logout);
+  const tabs = el("div", { class: "tabs", role: "tablist" },
+    tabBtn("items", "Itens"), tabBtn("settings", "Configurações da lista"));
+
+  p.replaceChildren(head, tabs, adminTab === "settings" ? settingsPane() : itemsPane());
+  if (adminTab === "settings") {
+    $("#sTitle").value = list.title || "";
+    $("#sSub").value = list.subtitle || "";
+  } else {
+    const editing = editingId ? items.find((x) => x.id === editingId) : null;
+    if (editing) {
+      $("#fName").value = editing.name || "";
+      $("#fRoom").value = editing.room || "";
+      $("#fPrice").value = editing.price || "";
+      $("#fNote").value = editing.note || "";
+      $("#fFav").checked = editing.favorite === true;
+      $("#fImage").value = editing.image || "";
+      $("#fStores").value = (editing.stores || []).map((x) => x.url).join("\n");
+    }
+    showPreview();
+    applyPendingAdd();
+  }
+}
+
+function itemsPane() {
   const editing = editingId ? items.find((x) => x.id === editingId) : null;
   const rooms = [...new Set(items.map((i) => i.room).filter(Boolean))];
-  const f = el("form", { class: "admin", style: "padding:0;border:0" },
-    el("h2", {}, editing ? "Editar item" : "Adicionar item"),
+  const f = el("form", { class: "item-form" },
     el("div", { class: "two" },
       el("label", { class: "field" }, "Nome do item", el("input", { type: "text", id: "fName", required: true, maxlength: 120 })),
       el("label", { class: "field" }, "Cômodo / categoria", el("input", { type: "text", id: "fRoom", list: "roomList", placeholder: "Cozinha", maxlength: 60 })),
@@ -450,7 +488,7 @@ function renderAdmin() {
     el("div", { class: "preview" },
       el("img", { id: "fPreview", alt: "", hidden: true }),
       el("label", { class: "field", style: "flex:1" }, "Foto do produto",
-        el("input", { type: "url", id: "fImage", placeholder: "Preenchida sozinha, ou cole o link da imagem", maxlength: 1000 }))),
+        el("input", { type: "url", id: "fImage", placeholder: "Cole o link da imagem ou use “Buscar foto”", maxlength: 1000 }))),
     el("label", { class: "field" }, "Detalhes (cor, tamanho, voltagem…)", el("input", { type: "text", id: "fNote", maxlength: 300 })),
     el("label", { class: "fav-check" }, el("input", { type: "checkbox", id: "fFav" }), starSvg(), el("span", {}, el("b", {}, "Favorito"), " — mostrar este item como muito importante")),
     el("div", { class: "row" },
@@ -461,60 +499,53 @@ function renderAdmin() {
   f.querySelector("#fStores").addEventListener("change", () => autoImage(false));
   f.querySelector("#fImage").addEventListener("input", showPreview);
 
-  const imp = el("details", {},
-    el("summary", { style: "cursor:pointer;font-weight:700" }, "Importar vários itens de uma vez"),
-    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
-      el("p", { class: "hint" }, "Um item por linha: o nome e depois os links das lojas, separados por | (ou colando de uma planilha). Se não tiver link de imagem, o site tenta buscar a foto, mas Amazon, Magalu e Casas Bahia costumam bloquear. Para essas lojas, use o favorito acima ou coloque o link da imagem."),
-      el("p", { class: "hint" }, el("code", {}, "Jogo de panelas | https://www.amazon.com.br/... | https://www.magazineluiza.com.br/...")),
-      el("label", { class: "field" }, "Cômodo / categoria destes itens", el("input", { type: "text", id: "iRoom", list: "roomList", placeholder: "Cozinha", maxlength: 60 })),
-      el("textarea", { id: "iText", rows: 6, "aria-label": "Itens para importar" }),
-      el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", id: "iBtn", onclick: importItems }, "Importar itens"))));
+  const bm = el("a", { class: "btn primary", href: bookmarkletFor(listId), style: "text-decoration:none;cursor:grab;align-self:flex-start",
+    onclick: (e) => { e.preventDefault(); toast("Arraste este botão para a barra de favoritos."); } }, "➕ Adicionar ao Enxoval");
+  const shop = paneCard("Direto da loja", "Com foto automática. Funciona no computador.",
+    el("ol", { class: "steps" },
+      el("li", {}, "Arraste o botão abaixo para a barra de favoritos (Ctrl+Shift+B mostra a barra)."),
+      el("li", {}, "Abra o produto na Amazon, Magalu, Casas Bahia ou outra loja."),
+      el("li", {}, "Clique no favorito: nome, foto e link chegam preenchidos aqui.")),
+    bm);
 
-  const s = el("details", {},
-    el("summary", { style: "cursor:pointer;font-weight:700" }, "Nome e texto da lista"),
-    el("div", { class: "two", style: "margin-top:12px" },
+  const imp = paneCard("Importar vários de uma vez", "Um item por linha: nome e links, separados por | ou colados de uma planilha.",
+    el("p", { class: "hint" }, el("code", {}, "Jogo de panelas | https://www.amazon.com.br/...")),
+    el("label", { class: "field" }, "Cômodo / categoria destes itens", el("input", { type: "text", id: "iRoom", list: "roomList", placeholder: "Cozinha", maxlength: 60 })),
+    el("textarea", { id: "iText", rows: 5, "aria-label": "Itens para importar" }),
+    el("p", { class: "hint" }, "Amazon, Magalu e Casas Bahia costumam bloquear a foto automática na importação. Para elas, use “Direto da loja” ou edite o item depois."),
+    el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", id: "iBtn", onclick: importItems }, "Importar itens")));
+
+  return el("div", { class: "pane pane-items" },
+    el("div", { class: "pane-main" },
+      paneCard(editing ? `Editando: ${editing.name}` : "Adicionar item", editing ? null : `${items.length} ${items.length === 1 ? "item" : "itens"} na lista`, f)),
+    el("div", { class: "pane-side" }, shop, imp));
+}
+
+function settingsPane() {
+  const link = location.origin + location.pathname + "#" + listId;
+  const basics = paneCard("Nome e texto", "Aparecem no topo da lista e na página inicial.",
+    el("div", { class: "two" },
       el("label", { class: "field" }, "Nome da lista", el("input", { type: "text", id: "sTitle", maxlength: 80 })),
       el("label", { class: "field" }, "Texto de apoio", el("input", { type: "text", id: "sSub", maxlength: 200 }))),
-    el("p", { class: "hint", style: "margin-top:8px" }, "Link para compartilhar: " + location.origin + location.pathname + "#" + listId),
-    el("div", { class: "row", style: "margin-top:12px" }, el("button", { class: "btn primary", type: "button", onclick: saveSettings }, "Salvar")));
+    el("div", { class: "share" },
+      el("span", { class: "hint" }, "Link para compartilhar"),
+      el("code", { id: "shareLink" }, link),
+      el("button", { class: "linkbtn", type: "button", onclick: async () => {
+        try { await navigator.clipboard.writeText(link); toast("Link copiado."); } catch { toast("Selecione o link e copie com Ctrl+C."); }
+      } }, "Copiar")),
+    el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", onclick: saveSettings }, "Salvar")));
 
-  const bm = el("a", { class: "btn primary", href: bookmarkletFor(listId), style: "text-decoration:none;cursor:grab",
-    onclick: (e) => { e.preventDefault(); toast("Arraste este botão para a barra de favoritos."); } }, "➕ Adicionar ao Enxoval");
-  const fav = el("details", { open: items.length === 0 },
-    el("summary", { style: "cursor:pointer;font-weight:700" }, "Adicionar direto da loja (com foto automática)"),
-    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
-      el("p", { class: "hint" }, "1. No computador, arraste o botão abaixo para a barra de favoritos do navegador (Ctrl+Shift+B mostra a barra)."),
-      el("div", {}, bm),
-      el("p", { class: "hint" }, "2. Abra o produto na Amazon, Magalu, Casas Bahia ou qualquer loja e clique no favorito “Adicionar ao Enxoval”."),
-      el("p", { class: "hint" }, "3. Esta página abre com nome, foto e link já preenchidos. É só escolher o cômodo e salvar.")));
+  const del = paneCard("Apagar esta lista", `Apaga a lista e os ${items.length} itens dela, inclusive as marcações dos convidados. Não dá para desfazer.`,
+    el("label", { class: "field" }, `Para confirmar, digite o endereço da lista: ${listId}`,
+      el("input", { type: "text", id: "dConfirm", autocomplete: "off" })),
+    el("div", { class: "row" },
+      el("button", { class: "btn primary", type: "button", id: "dBtn", style: "background:var(--berry-dark)", onclick: deleteList }, "Apagar lista definitivamente")));
+  del.classList.add("danger");
 
-  const del = el("details", {},
-    el("summary", { style: "cursor:pointer;font-weight:700;color:var(--berry)" }, "Apagar esta lista"),
-    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
-      el("p", { class: "hint" }, `Apaga a lista e todos os ${items.length} itens dela, inclusive as marcações dos convidados. Não dá para desfazer.`),
-      el("label", { class: "field" }, `Para confirmar, digite o endereço da lista: ${listId}`,
-        el("input", { type: "text", id: "dConfirm", autocomplete: "off" })),
-      el("div", { class: "row" },
-        el("button", { class: "btn primary", type: "button", id: "dBtn", style: "background:var(--berry-dark)", onclick: deleteList }, "Apagar lista definitivamente"))));
-
-  p.replaceChildren(
-    el("div", { class: "row", style: "justify-content:space-between;align-items:center" },
-      el("span", { class: "eyebrow" }, "Painel da sua lista"), logout),
-    fav, f, imp, s, renderMilestonesAdmin(), isListOwner() ? renderEditors() : null, isListOwner() ? del : null);
-
-  if (editing) {
-    $("#fName").value = editing.name || "";
-    $("#fRoom").value = editing.room || "";
-    $("#fPrice").value = editing.price || "";
-    $("#fNote").value = editing.note || "";
-    $("#fFav").checked = editing.favorite === true;
-    $("#fImage").value = editing.image || "";
-    $("#fStores").value = (editing.stores || []).map((x) => x.url).join("\n");
-  }
-  $("#sTitle").value = list.title || "";
-  $("#sSub").value = list.subtitle || "";
-  showPreview();
-  applyPendingAdd();
+  return el("div", { class: "pane pane-settings" },
+    basics, renderMilestonesAdmin(),
+    isListOwner() ? renderEditors() : null,
+    isListOwner() ? del : null);
 }
 
 function showPreview() {
@@ -595,7 +626,7 @@ async function importItems() {
 }
 
 function startEdit(i) {
-  editingId = i.id; renderAdmin();
+  editingId = i.id; adminTab = "items"; renderAdmin();
   $("#adminPanel").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -622,10 +653,7 @@ function inviteText(email) {
 }
 function renderEditors() {
   const editors = Array.isArray(list.editors) ? list.editors : [];
-  const box = el("details", { open: !!lastInvite },
-    el("summary", { style: "cursor:pointer;font-weight:700" }, `Pessoas que podem editar (${editors.length + 1})`),
-    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
-      el("p", { class: "hint" }, "Quem você adicionar aqui pode incluir, editar e excluir itens e mudar o nome da lista. Só você pode apagar a lista e gerenciar essas pessoas."),
+  const box = paneCard(`Pessoas que podem editar (${editors.length + 1})`, "Quem você convidar pode incluir, editar e excluir itens e mudar o nome e as imagens da lista. Só você pode apagar a lista e gerenciar essas pessoas.",
       el("ul", { class: "editors" },
         el("li", {}, el("span", {}, user.email), el("small", {}, "dono")),
         editors.map((e) => el("li", {}, el("span", {}, e),
@@ -633,7 +661,7 @@ function renderEditors() {
       el("div", { class: "invite-row" },
         el("input", { type: "email", id: "eEmail", placeholder: "email@gmail.com", autocomplete: "off", "aria-label": "E-mail de quem vai editar" }),
         el("button", { class: "btn primary", type: "button", onclick: addEditor }, "Convidar")),
-      lastInvite ? inviteBox(lastInvite) : null));
+      lastInvite ? inviteBox(lastInvite) : null);
   return box;
 }
 function inviteBox(email) {
@@ -727,10 +755,7 @@ let msPending = null; // imagem escolhida aguardando "Adicionar"
 let msOpen = false;
 function renderMilestonesAdmin() {
   const ms = milestones();
-  const box = el("details", { open: msOpen },
-    el("summary", { style: "cursor:pointer;font-weight:700" }, `Imagens do progresso (${ms.length})`),
-    el("div", { style: "display:flex;flex-direction:column;gap:10px;margin-top:12px" },
-      el("p", { class: "hint" }, "Escolha uma imagem para cada porcentagem da lista garantida. O topo da página mostra a imagem do maior marco já alcançado. Exemplo: 0% a casa vazia, 50% a cozinha montada, 100% a foto do casal."),
+  const box = paneCard(`Imagens do progresso (${ms.length})`, "Uma imagem para cada porcentagem da lista garantida. O topo mostra a do maior marco alcançado. Ex.: 0% a casa vazia, 50% a cozinha montada, 100% a foto do casal.",
       ms.length ? el("ul", { class: "ms-list" }, ms.map((m) => el("li", {},
         el("span", { class: "pct" }, m.pct + "%"),
         el("img", { src: m.image, alt: "" }),
@@ -741,8 +766,7 @@ function renderMilestonesAdmin() {
         el("label", { class: "field" }, "Legenda (opcional)", el("input", { type: "text", id: "msCaption", maxlength: 80, placeholder: "Metade do caminho!" }))),
       el("label", { class: "field" }, "Imagem: envie do computador ou celular…", el("input", { type: "file", id: "msFile", accept: "image/*" })),
       el("label", { class: "field" }, "…ou cole o link de uma imagem", el("input", { type: "url", id: "msUrl", placeholder: "https://…" })),
-      el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", id: "msBtn", onclick: addMilestone }, "Adicionar imagem"))));
-  box.addEventListener("toggle", () => { msOpen = box.open; });
+      el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", id: "msBtn", onclick: addMilestone }, "Adicionar imagem")));
   box.querySelector("#msFile").addEventListener("change", async (e) => {
     const f = e.target.files && e.target.files[0]; msPending = null;
     if (!f) return;
